@@ -6,13 +6,16 @@ readme = "README.md"
 requires-python = ">=3.14"
 dependencies = [
     "alembic>=1.20.1",
+    "email-validator>=2.4.0",
     "fastapi[standard]>=0.168.3",
     "flet>=1.1.4",
     "imagekitio>=5.13.0",
     "langchain>=1.7.0",
     "langchain-google-genai>=4.6.0",
     "psycopg[binary]>=3.3.10",
+    "pwdlib[argon2]>=0.4.2",
     "pydantic-settings>=2.16.4",
+    "pyjwt>=2.15.1",
     "python-dotenv>=1.2.4",
     "python-multipart>=0.0.36",
     "sqlmodel>=0.0.51",

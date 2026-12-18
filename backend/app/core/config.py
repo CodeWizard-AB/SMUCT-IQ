@@ -1,5 +1,6 @@
 from functools import lru_cache
 from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic import SecretStr
 
 
 class Settings(BaseSettings):
@@ -17,6 +18,15 @@ class Settings(BaseSettings):
     IMAGEKIT_PUBLIC_KEY: str | None = None
     IMAGEKIT_PRIVATE_KEY: str | None = None
     IMAGEKIT_URL_ENDPOINT: str | None = None
+
+    JWT_SECRETE_KE: SecretStr
+    JWT_ALGORITHM: str = 'HS256'
+
+    ACCESS_TOKEN_EXPIRE_MINUTES: int = 15
+    REFRESH_TOKEN_EXPIRE_DAYS: int = 7
+
+    JWT_ISSUER: str = "smuct-iq"
+    JWT_AUDIENCE: str = "smuct-iq-client"
 
     model_config = SettingsConfigDict(
         env_file=".env",
