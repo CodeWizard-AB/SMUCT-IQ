@@ -1,13 +1,17 @@
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
+from backend.app.core.config import settings
+from backend.app.database.health import check_database_connection
 
-app = FastAPI(title='SMUCT IQ API',
-              description='AI-powered university examination platform', version='0.1.0')
+app = FastAPI(
+    title=f'{settings.APP_ENV} API',
+    description='AI-powered university examination platform',
+    version='0.1.0')
 
 
 @app.get('/')
 async def root():
     return {
-        'message': 'Welcome to SMUCT IQ API',
+        'message': f'Welcome to {settings.APP_ENV} API',
         'status': 'Running'
     }
 
@@ -16,5 +20,18 @@ async def root():
 async def health_check():
     return {
         'status': 'healthy',
-        'application': 'SMUCT IQ'
+        'application': settings.APP_NAME
+    }
+
+
+@app.get('/health/database')
+async def database_health_check():
+    if not check_database_connection():
+        raise HTTPException(
+            status_code=503, details='Database connection failed')
+
+    return {
+        'status': 'healthy',
+        'database': 'connected',
+        'provider': 'Neon PostgreSQL'
     }
