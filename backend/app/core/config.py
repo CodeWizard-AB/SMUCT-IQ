@@ -19,7 +19,7 @@ class Settings(BaseSettings):
     IMAGEKIT_PRIVATE_KEY: str | None = None
     IMAGEKIT_URL_ENDPOINT: str | None = None
 
-    JWT_SECRETE_KE: SecretStr
+    JWT_SECRET_KEY: SecretStr
     JWT_ALGORITHM: str = 'HS256'
 
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 15
