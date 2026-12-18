@@ -1,5 +1,36 @@
 [project]
 name = "smuct-iq"
 version = "0.1.0"
+description = "AI-powered university examination and assessment platform."
+readme = "README.md"
 requires-python = ">=3.14"
-dependencies = []
+dependencies = [
+    "fastapi[standard]>=0.168.3",
+    "flet>=1.1.4",
+    "imagekitio>=5.13.0",
+    "langchain>=1.7.0",
+    "langchain-google-genai>=4.6.0",
+    "psycopg[binary]>=3.3.10",
+    "pydantic-settings>=2.16.4",
+    "python-dotenv>=1.2.4",
+    "python-multipart>=0.0.36",
+    "sqlmodel>=0.0.51",
+]
+
+[dependency-groups]
+dev = [
+    "pytest",
+    "httpx",
+    "ruff",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py314"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP"]
+
+[tool.pytest.ini_options]
+testpaths = ["backend/tests"]
+python_files = ["test_*.py"]
