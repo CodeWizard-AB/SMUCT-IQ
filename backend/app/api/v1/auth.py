@@ -1,0 +1,116 @@
+# Import APIRouter to organize authentication endpoints.
+from fastapi import APIRouter, Depends, HTTPException, status
+
+# Import Session to work with our database session.
+from sqlmodel import Session
+
+# Import our existing database session dependency.
+from backend.app.database.session import get_session
+
+# Import the registration business logic.
+from backend.app.services.auth import register_user
+
+# Import the registration request and message response schemas.
+from backend.app.schemas.auth import RegisterRequest, MessageResponse
+
+# Import the email verification request schema.
+from backend.app.schemas.auth import VerifyEmailRequest
+
+# Import the email verification business logic.
+from backend.app.services.auth import verify_user_email
+
+# Import the development email delivery service.
+from backend.app.services.email import send_verification_email
+
+# Create the authentication router.
+router = APIRouter(
+    # Set the common URL prefix for authentication endpoints.
+    prefix="/auth",
+
+    # Group these endpoints in API documentation.
+    tags=["Authentication"],
+)
+
+
+# Define the user registration endpoint.
+@router.post(
+    # Set the registration endpoint path.
+    "/register",
+
+    # Return HTTP 201 when registration succeeds.
+    status_code=status.HTTP_201_CREATED,
+
+    # Define the structure of the successful response.
+    response_model=MessageResponse,
+)
+def register(
+    # Receive and validate the registration request.
+    data: RegisterRequest,
+
+    # Receive a database session through dependency injection.
+    session: Session = Depends(get_session),
+) -> MessageResponse:
+
+    # Execute the registration business logic.
+    try:
+        # Create the user, assign the student role, and prepare verification.
+        user, verification_token = register_user(data, session)
+
+        # Send the verification token through the development email service.
+        send_verification_email(
+            user.email,
+            verification_token,
+        )
+
+    # Handle expected registration conflicts.
+    except ValueError as error:
+
+        # Return HTTP 409 when the email is already registered.
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=str(error),
+        ) from error
+
+    # Return a safe response without exposing the verification token.
+    return MessageResponse(
+        message="Registration successful. Email verification delivery is not configured yet."
+    )
+
+
+# Define the email verification API endpoint.
+@router.post(
+    # Set the email verification endpoint path.
+    "/verify-email",
+
+    # Return HTTP 200 when verification succeeds.
+    status_code=status.HTTP_200_OK,
+
+    # Define the structure of the successful response.
+    response_model=MessageResponse,
+)
+def verify_email(
+    # Receive and validate the verification token.
+    data: VerifyEmailRequest,
+
+    # Receive a database session through dependency injection.
+    session: Session = Depends(get_session),
+) -> MessageResponse:
+
+    # Execute the email verification business logic.
+    try:
+        # Verify the user's email using the submitted token.
+        verify_user_email(data.token, session)
+
+    # Handle invalid, expired, or previously used tokens.
+    except ValueError as error:
+
+        # Return HTTP 400 for an invalid verification request.
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=str(error),
+        ) from error
+
+    # Return a successful verification response.
+    return MessageResponse(
+        message="Email address verified successfully."
+    )
