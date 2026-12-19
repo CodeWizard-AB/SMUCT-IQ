@@ -61,3 +61,10 @@ def role_picker(selected="student"):
         selected=[selected], show_selected_icon=False,
         segments=[ft.Segment(value=key, label=ft.Text(label), icon=ft.Icon(icon))
                   for key, (label, icon) in ROLES.items()])
+
+
+def role_chip(role):  # small coloured label like  [Teacher]
+    label, color = {"teacher": ("Teacher", ft.Colors.ORANGE)}.get(role, ("Student", ft.Colors.BLUE))
+    return ft.Container(ft.Text(label, size=12, color=color, weight=ft.FontWeight.BOLD),
+                        padding=ft.Padding.symmetric(horizontal=10, vertical=3),
+                        border_radius=20, bgcolor=ft.Colors.with_opacity(0.15, color))

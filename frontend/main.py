@@ -11,41 +11,35 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import flet as ft  # noqa: E402
 
-from frontend.components.ui import GREY, TEAL, brand, card  # noqa: E402
+from frontend.components.ui import TEAL  # noqa: E402
 from frontend.pages.auth.login_page import login_page  # noqa: E402
 from frontend.pages.auth.register_page import register_page  # noqa: E402
+from frontend.pages.student.student_dashboard_page import student_dashboard_page  # noqa: E402
+from frontend.pages.teacher.teacher_dashboard_page import teacher_dashboard_page  # noqa: E402
 from frontend.services import session  # noqa: E402
 
-
-def logged_in_page(page, go):
-    """TEMPORARY screen shown after a good login. The dashboard replaces it later."""
-    def log_out():
-        session.clear()
-        go("login")
-
-    return ft.Container(width=420, content=ft.Column([
-        ft.Container(height=24), brand(),
-        card(ft.Column([
-            ft.Icon(ft.Icons.CHECK_CIRCLE, color=ft.Colors.GREEN, size=48),
-            ft.Text("You are logged in", size=22, weight=ft.FontWeight.BOLD),
-            ft.Text("The dashboard comes next.", color=GREY),
-            ft.OutlinedButton("Log out", on_click=log_out),
-        ], spacing=12, horizontal_alignment=ft.CrossAxisAlignment.CENTER)),
-    ], spacing=16, horizontal_alignment=ft.CrossAxisAlignment.STRETCH))
-
-
-PAGES = {"login": login_page, "register": register_page, "logged_in": logged_in_page}
+PAGES = {
+    "login": login_page,
+    "register": register_page,
+    "student_dashboard": student_dashboard_page,
+    "teacher_dashboard": teacher_dashboard_page,
+}
 
 
 def main(page: ft.Page):
     page.title = "SMUCT IQ"
     page.theme = ft.Theme(color_scheme_seed=TEAL)
     page.horizontal_alignment = ft.CrossAxisAlignment.CENTER
-    page.padding = 24
-    page.scroll = ft.ScrollMode.AUTO
 
-    def go(name, **options):  # show another page: go("login")
+    def go(name, **options):  # show another page: go("login"), go("dashboard")
+        if name == "dashboard":  # "dashboard" means: the one that matches the user's role
+            name = "teacher_dashboard" if session.user["role"] == "teacher" else "student_dashboard"
         page.controls.clear()
+        page.services.clear()
+        if name.endswith("_dashboard"):  # dashboards fill the whole window
+            page.padding, page.scroll = 0, None
+        else:
+            page.padding, page.scroll = 24, ft.ScrollMode.AUTO
         page.add(PAGES[name](page, go, **options))
 
     go("login")

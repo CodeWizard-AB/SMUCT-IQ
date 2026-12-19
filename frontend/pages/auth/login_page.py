@@ -28,6 +28,7 @@ def login_page(page, go, email="", notice=None):
         problem = None
         try:
             await auth.login(email, password)
+            await auth.me()  # who are we? (name, email and role for the dashboard)
         except ApiError as error:
             problem = str(error)
         login_button.disabled = False
@@ -35,7 +36,7 @@ def login_page(page, go, email="", notice=None):
         if problem:
             say("error", problem)
             return
-        go("logged_in")  # later this becomes the dashboard
+        go("dashboard")
 
     def open_register():
         go("register")

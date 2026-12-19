@@ -18,6 +18,33 @@ async def register(name, email, password, role):
     await request("POST", f"{PREFIX}/register", data)
 
 
+async def me():
+    # GET /me (needs login)  ->  the logged-in user. Also saved in session.user.
+    raw = await request("GET", f"{PREFIX}/me", auth=True)
+    role = raw.get("role") or (raw.get("roles") or [None])[0]
+    if isinstance(role, dict):  # some back ends send {"name": "student"}
+        role = role.get("name")
+    email = raw.get("email", "")
+    session.user = {"name": raw.get("full_name") or raw.get("name") or email,
+                    "email": email, "role": str(role or "").lower()}
+    return session.user
+
+
+async def logout():
+    # POST /logout. We always forget the tokens, even if the server can't be reached.
+    try:
+        await request("POST", f"{PREFIX}/logout", {"refresh_token": session.refresh_token})
+    except ApiError:
+        pass
+    session.clear()
+
+
+async def logout_all():
+    # POST /logout-all (needs login): logs you out on every device.
+    await request("POST", f"{PREFIX}/logout-all", auth=True)
+    session.clear()
+
+
 async def login(email, password):
     # POST /login  ->  {"access_token": "...", "refresh_token": "...", ...}
     body = await request("POST", f"{PREFIX}/login", {"email": email, "password": password})
