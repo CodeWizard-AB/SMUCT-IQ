@@ -1,42 +1,48 @@
-import flet as ft
+import sys
+from pathlib import Path
+
+# makes "from frontend...." imports work however the file is started
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+import flet as ft  # noqa: E402
+
+from frontend.components.ui import GREY, TEAL, brand, card  # noqa: E402
+from frontend.pages.auth.login_page import login_page  # noqa: E402
+from frontend.services import session  # noqa: E402
+
+
+def logged_in_page(page, go):
+    """TEMPORARY screen shown after a good login. The dashboard replaces it later."""
+    def log_out():
+        session.clear()
+        go("login")
+
+    return ft.Container(width=420, content=ft.Column([
+        ft.Container(height=24), brand(),
+        card(ft.Column([
+            ft.Icon(ft.Icons.CHECK_CIRCLE, color=ft.Colors.GREEN, size=48),
+            ft.Text("You are logged in", size=22, weight=ft.FontWeight.BOLD),
+            ft.Text("The dashboard comes next.", color=GREY),
+            ft.OutlinedButton("Log out", on_click=log_out),
+        ], spacing=12, horizontal_alignment=ft.CrossAxisAlignment.CENTER)),
+    ], spacing=16, horizontal_alignment=ft.CrossAxisAlignment.STRETCH))
+
+
+PAGES = {"login": login_page, "logged_in": logged_in_page}
 
 
 def main(page: ft.Page):
     page.title = "SMUCT IQ"
-    page.theme_mode = ft.ThemeMode.LIGHT
-    page.window.width = 1100
-    page.window.height = 750
-    page.padding = 30
+    page.theme = ft.Theme(color_scheme_seed=TEAL)
+    page.horizontal_alignment = ft.CrossAxisAlignment.CENTER
+    page.padding = 24
+    page.scroll = ft.ScrollMode.AUTO
 
-    welcome = ft.Column(
-        controls=[
-            ft.Text(
-                "SMUCT IQ",
-                size=42,
-                weight=ft.FontWeight.BOLD,
-            ),
-            ft.Text(
-                "AI-Powered University Examination Platform",
-                size=18,
-            ),
-            ft.Container(height=20),
-            ft.Text(
-                "Welcome to the university examinations with the help of AI.",
-                size=16,
-            ),
-            ft.Text(
-                "Your academic assessment platform is coming soon.",
-                size=14,
-                color=ft.Colors.GREY,
-            ),
-        ],
-        alignment=ft.MainAxisAlignment.CENTER,
-        horizontal_alignment=ft.CrossAxisAlignment.CENTER,
-        expand=True,
-    )
+    def go(name, **options):  # show another page: go("login")
+        page.controls.clear()
+        page.add(PAGES[name](page, go, **options))
 
-    page.add(welcome)
+    go("login")
 
 
-if __name__ == "__main__":
-    ft.run(main)
+ft.run(main)
