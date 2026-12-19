@@ -1,5 +1,5 @@
 from backend.app.models import User, Role, EmailVerificationToken, UserRole
-from backend.app.schemas.auth import RegisterRequest
+from backend.app.schemas.auth import RegisterRequest, LogoutRequest
 from sqlmodel import Session, select
 from backend.app.core.security import hash_password
 from datetime import datetime, timedelta, timezone
@@ -16,6 +16,9 @@ from backend.app.core.security import (
     generate_refresh_token,
     hash_refresh_token,
 )
+from backend.app.schemas.auth import RefreshRequest
+from backend.app.models import RefreshSession
+from uuid import UUID
 
 
 def register_user(data: RegisterRequest, session: Session) -> tuple[User, str]:
@@ -248,3 +251,232 @@ def login_user(
         refresh_token=refresh_token,
         expires_in=settings.ACCESS_TOKEN_EXPIRE_MINUTES * 60,
     )
+
+
+# Define the business logic for refreshing an authenticated user session.
+def refresh_user_session(
+    data: RefreshRequest,
+    session: Session,
+    user_agent: str | None = None,
+    ip_address: str | None = None,
+) -> TokenResponse:
+
+    # Get the current time in UTC.
+    now = datetime.now(timezone.utc)
+
+    # Hash the refresh token submitted by the client.
+    submitted_token_hash = hash_refresh_token(data.refresh_token)
+
+    # Find and lock the matching refresh session.
+    refresh_session = session.exec(
+        select(RefreshSession)
+        .where(RefreshSession.token_hash == submitted_token_hash)
+        .with_for_update()
+    ).first()
+
+    # Reject tokens that do not exist in the database.
+    if refresh_session is None:
+        raise ValueError("Invalid refresh token.")
+
+    # Detect attempts to reuse a previously revoked refresh token.
+    if refresh_session.revoked_at is not None:
+
+        # Find every active refresh session belonging to this user.
+        active_sessions = session.exec(
+            select(RefreshSession).where(
+                RefreshSession.user_id == refresh_session.user_id,
+                RefreshSession.revoked_at.is_(None),
+            )
+        ).all()
+
+        # Revoke every remaining active session after token reuse.
+        for active_session in active_sessions:
+
+            # Record the time when this session was revoked.
+            active_session.revoked_at = now
+
+        # Persist the security response to the token reuse.
+        session.commit()
+
+        # Reject the reused refresh token.
+        raise ValueError(
+            "Refresh token reuse detected. Please log in again."
+        )
+
+    # Check whether the refresh session has expired.
+    if refresh_session.expires_at <= now:
+
+        # Mark the expired refresh session as revoked.
+        refresh_session.revoked_at = now
+
+        # Persist the expiration status.
+        session.commit()
+
+        # Reject the expired refresh token.
+        raise ValueError("Refresh token has expired.")
+
+    # Find the user associated with this refresh session.
+    user = session.get(User, refresh_session.user_id)
+
+    # Reject sessions whose user account no longer exists.
+    if user is None:
+
+        # Revoke the orphaned refresh session.
+        refresh_session.revoked_at = now
+
+        # Persist the revocation.
+        session.commit()
+
+        # Reject the refresh request.
+        raise ValueError("User account does not exist.")
+
+    # Reject accounts that have been deactivated.
+    if not user.is_active:
+
+        # Revoke the current refresh session.
+        refresh_session.revoked_at = now
+
+        # Persist the revocation.
+        session.commit()
+
+        # Reject the refresh request.
+        raise ValueError("This account is inactive.")
+
+    # Require email verification for continued authentication.
+    if not user.is_verified:
+
+        # Revoke the current refresh session.
+        refresh_session.revoked_at = now
+
+        # Persist the revocation.
+        session.commit()
+
+        # Reject the refresh request.
+        raise ValueError("Email verification is required.")
+
+    # Generate a new JWT access token for the user.
+    access_token = create_access_token(user.id)
+
+    # Generate a new opaque refresh token.
+    new_refresh_token = generate_refresh_token()
+
+    # Hash the new refresh token before database storage.
+    new_token_hash = hash_refresh_token(new_refresh_token)
+
+    # Calculate the new refresh session expiration time.
+    new_expires_at = (
+        now + timedelta(days=settings.REFRESH_TOKEN_EXPIRE_DAYS)
+    )
+
+    # Create a new refresh session for the user.
+    new_session = RefreshSession(
+        user_id=user.id,
+        token_hash=new_token_hash,
+        expires_at=new_expires_at,
+        user_agent=user_agent,
+        ip_address=ip_address,
+    )
+
+    # Add the new refresh session to the database transaction.
+    session.add(new_session)
+
+    # Persist the new session so its identifier is available.
+    try:
+
+        # Insert the new refresh session without committing yet.
+        session.flush()
+
+        # Revoke the old refresh session.
+        refresh_session.revoked_at = now
+
+        # Record when the old refresh session was last used.
+        refresh_session.last_used_at = now
+
+        # Link the old session to its replacement.
+        refresh_session.replaced_by_session_id = new_session.id
+
+        # Commit the rotation as one database transaction.
+        session.commit()
+
+    # Handle unexpected database integrity failures.
+    except IntegrityError:
+
+        # Roll back the entire rotation transaction.
+        session.rollback()
+
+        # Propagate the database error.
+        raise
+
+    # Return the new access and refresh tokens to the client.
+    return TokenResponse(
+        access_token=access_token,
+        refresh_token=new_refresh_token,
+        expires_in=settings.ACCESS_TOKEN_EXPIRE_MINUTES * 60,
+    )
+
+
+# Define the business logic for logging out the current session.
+def logout_user(
+    data: LogoutRequest,
+    session: Session,
+) -> None:
+
+    # Get the current time in UTC.
+    now = datetime.now(timezone.utc)
+
+    # Hash the refresh token submitted by the client.
+    submitted_token_hash = hash_refresh_token(data.refresh_token)
+
+    # Find the refresh session associated with this token.
+    refresh_session = session.exec(
+        select(RefreshSession)
+        .where(RefreshSession.token_hash == submitted_token_hash)
+        .with_for_update()
+    ).first()
+
+    # Reject refresh tokens that do not exist.
+    if refresh_session is None:
+        raise ValueError("Invalid refresh token.")
+
+    # Reject tokens that have already been revoked.
+    if refresh_session.revoked_at is not None:
+        raise ValueError("Session has already been revoked.")
+
+    # Revoke the current refresh session.
+    refresh_session.revoked_at = now
+
+    # Record when the session was last used.
+    refresh_session.last_used_at = now
+
+    # Save the session revocation in the database.
+    session.commit()
+
+
+# Define the business logic for logging out all user sessions.
+def logout_all_user_sessions(
+    user_id: UUID,
+    session: Session,
+) -> int:
+
+    # Get the current time in UTC.
+    now = datetime.now(timezone.utc)
+
+    # Find every active refresh session belonging to this user.
+    active_sessions = session.exec(
+        select(RefreshSession).where(
+            RefreshSession.user_id == user_id,
+            RefreshSession.revoked_at.is_(None),
+        )
+    ).all()
+
+    # Revoke every active session.
+    for active_session in active_sessions:
+
+        # Record the time when this session was revoked.
+        active_session.revoked_at = now
+
+    # Save all session revocations in one transaction.
+    session.commit()
+
+    # Return the number of sessions that were revoked.
+    return len(active_sessions)
