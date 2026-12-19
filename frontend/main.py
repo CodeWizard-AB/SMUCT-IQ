@@ -1,3 +1,8 @@
+# main.py: starts the app and switches between the pages.
+# Run it from the PROJECT folder (the one that contains "frontend"):
+#     uv run python -m frontend.main
+# or:  uv run flet run frontend/main.py
+
 import sys
 from pathlib import Path
 
@@ -8,6 +13,7 @@ import flet as ft  # noqa: E402
 
 from frontend.components.ui import GREY, TEAL, brand, card  # noqa: E402
 from frontend.pages.auth.login_page import login_page  # noqa: E402
+from frontend.pages.auth.register_page import register_page  # noqa: E402
 from frontend.services import session  # noqa: E402
 
 
@@ -28,7 +34,7 @@ def logged_in_page(page, go):
     ], spacing=16, horizontal_alignment=ft.CrossAxisAlignment.STRETCH))
 
 
-PAGES = {"login": login_page, "logged_in": logged_in_page}
+PAGES = {"login": login_page, "register": register_page, "logged_in": logged_in_page}
 
 
 def main(page: ft.Page):

@@ -41,7 +41,7 @@ async def _send(method, path, data=None, form=None, token=None):
     except httpx.TimeoutException:
         raise ApiError("The server took too long to answer. Try again.")
     except httpx.HTTPError:
-        raise ApiError("Can't reach the server. Is the back end running?")
+        raise ApiError(f"Can't reach the server at {BASE_URL}. Is the back end running?")
 
 
 async def refresh_tokens():
