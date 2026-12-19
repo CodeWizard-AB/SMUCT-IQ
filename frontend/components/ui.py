@@ -48,16 +48,3 @@ def banner(page):
 
     return box, show
 
-    # each role: (label, icon)
-ROLES = {
-    "student": ("Student", ft.Icons.SCHOOL),
-    "teacher": ("Teacher", ft.Icons.CAST_FOR_EDUCATION),
-}
-
-
-def role_picker(selected="student"):
-    """Student / Teacher buttons. Read the choice with picker.selected[0]."""
-    return ft.SegmentedButton(
-        selected=[selected], show_selected_icon=False,
-        segments=[ft.Segment(value=key, label=ft.Text(label), icon=ft.Icon(icon))
-                  for key, (label, icon) in ROLES.items()])

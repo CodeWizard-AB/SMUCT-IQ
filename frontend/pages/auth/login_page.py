@@ -2,8 +2,8 @@
 
 import flet as ft
 
-from frontend.components.ui import GREY, banner, brand, card, password_box, role_picker
-from frontend.services import auth_service as auth, session
+from frontend.components.ui import GREY, banner, brand, card, password_box
+from frontend.services import auth_service as auth
 from frontend.services.api import ApiError
 
 def login_page(page, go):
@@ -11,7 +11,6 @@ def login_page(page, go):
 
     email_field = ft.TextField(label="Email", prefix_icon=ft.Icons.EMAIL, autofocus=True)
     password_field = password_box("Password")
-    picker = role_picker()  # Student / Teacher buttons
     login_button = ft.FilledButton("Log in", icon=ft.Icons.LOGIN)
 
     # "async" and "await" let the window keep working while we wait for the server.
@@ -34,7 +33,6 @@ def login_page(page, go):
         if problem:
             say("error", problem)
             return
-        session.chosen_role = picker.selected[0]  # remember what they picked
         go("logged_in")  # later this becomes the dashboard
 
     login_button.on_click = do_login
@@ -49,8 +47,6 @@ def login_page(page, go):
             ft.Text("Log in to continue.", color=GREY),
             email_field,
             password_field,
-            ft.Text("I am a", size=12, color=GREY), 
-            picker,
             login_button,
         ], spacing=14, horizontal_alignment=ft.CrossAxisAlignment.STRETCH)),
     ], spacing=16, horizontal_alignment=ft.CrossAxisAlignment.STRETCH))
