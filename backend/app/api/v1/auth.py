@@ -1,5 +1,5 @@
 # Import APIRouter to organize authentication endpoints.
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, status, Request
 
 # Import Session to work with our database session.
 from sqlmodel import Session
@@ -21,6 +21,12 @@ from backend.app.services.auth import verify_user_email
 
 # Import the development email delivery service.
 from backend.app.services.email import send_verification_email
+
+# Import the login request schema.
+from backend.app.schemas.auth import LoginRequest, TokenResponse
+
+# Import the login business logic.
+from backend.app.services.auth import login_user
 
 # Create the authentication router.
 router = APIRouter(
@@ -114,3 +120,46 @@ def verify_email(
     return MessageResponse(
         message="Email address verified successfully."
     )
+
+
+# Define the user login API endpoint.
+@router.post(
+    # Set the login endpoint path.
+    "/login",
+
+    # Return HTTP 200 when login succeeds.
+    status_code=status.HTTP_200_OK,
+
+    # Define the structure of the token response.
+    response_model=TokenResponse,
+)
+def login(
+    # Receive and validate the login credentials.
+    data: LoginRequest,
+
+    # Receive a database session through dependency injection.
+    session: Session = Depends(get_session),
+
+    # Capture the client's user-agent information.
+    request: Request = None,
+) -> TokenResponse:
+
+    # Execute the login business logic.
+    try:
+
+        # Authenticate the user and create a refresh session.
+        return login_user(
+            data=data,
+            session=session,
+            user_agent=request.headers.get("user-agent") if request else None,
+            ip_address=request.client.host if request and request.client else None,
+        )
+
+    # Handle expected authentication failures.
+    except ValueError as error:
+
+        # Return HTTP 401 for invalid credentials or unavailable accounts.
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail=str(error),
+        ) from error

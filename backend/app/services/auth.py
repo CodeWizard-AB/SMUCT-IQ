@@ -6,6 +6,16 @@ from datetime import datetime, timedelta, timezone
 from sqlalchemy.exc import IntegrityError
 import secrets
 import hashlib
+from datetime import timedelta
+from backend.app.models import RefreshSession
+from backend.app.schemas.auth import LoginRequest, TokenResponse
+from backend.app.core.config import settings
+from backend.app.core.security import (
+    verify_password,
+    create_access_token,
+    generate_refresh_token,
+    hash_refresh_token,
+)
 
 
 def register_user(data: RegisterRequest, session: Session) -> tuple[User, str]:
@@ -36,7 +46,7 @@ def register_user(data: RegisterRequest, session: Session) -> tuple[User, str]:
     )
 
     session.add(user)
-    session.flush() 
+    session.flush()
 
     verification_token = secrets.token_urlsafe(48)
     verification_token_hash = hashlib.sha256(
@@ -148,3 +158,93 @@ def verify_user_email(
 
     # Return the verified user.
     return user
+
+
+# Define the business logic for authenticating a user.
+def login_user(
+    data: LoginRequest,
+    session: Session,
+    user_agent: str | None = None,
+    ip_address: str | None = None,
+) -> TokenResponse:
+
+    # Normalize the submitted email address.
+    normalized_email = str(data.email).strip().lower()
+
+    # Find the user associated with the submitted email.
+    user = session.exec(
+        select(User).where(User.email == normalized_email)
+    ).first()
+
+    # Reject login when the account does not exist.
+    if user is None:
+
+        # Use a generic message to avoid revealing account existence.
+        raise ValueError("Invalid email or password.")
+
+    # Verify the submitted password against the stored Argon2id hash.
+    if not verify_password(data.password, user.password_hash):
+
+        # Reject incorrect passwords.
+        raise ValueError("Invalid email or password.")
+
+    # Reject accounts that have been deactivated.
+    if not user.is_active:
+
+        # Explain that the account is unavailable.
+        raise ValueError("This account is inactive.")
+
+    # Require email verification before allowing login.
+    if not user.is_verified:
+
+        # Explain that email verification is required.
+        raise ValueError("Please verify your email address before logging in.")
+
+    # Generate a short-lived JWT access token for this user.
+    access_token = create_access_token(user.id)
+
+    # Generate a cryptographically secure opaque refresh token.
+    refresh_token = generate_refresh_token()
+
+    # Hash the refresh token before storing it in the database.
+    refresh_token_hash = hash_refresh_token(refresh_token)
+
+    # Calculate the refresh session expiration time.
+    expires_at = (
+        datetime.now(timezone.utc)
+        + timedelta(days=settings.REFRESH_TOKEN_EXPIRE_DAYS)
+    )
+
+    # Create a database record for this login session.
+    refresh_session = RefreshSession(
+        user_id=user.id,
+        token_hash=refresh_token_hash,
+        expires_at=expires_at,
+        user_agent=user_agent,
+        ip_address=ip_address,
+    )
+
+    # Add the refresh session to the database transaction.
+    session.add(refresh_session)
+
+    # Persist the refresh session.
+    try:
+
+        # Commit the new login session.
+        session.commit()
+
+    # Handle database integrity failures.
+    except IntegrityError:
+
+        # Roll back the failed transaction.
+        session.rollback()
+
+        # Propagate the unexpected database error.
+        raise
+
+    # Return the access token and original refresh token to the client.
+    return TokenResponse(
+        access_token=access_token,
+        refresh_token=refresh_token,
+        expires_in=settings.ACCESS_TOKEN_EXPIRE_MINUTES * 60,
+    )
