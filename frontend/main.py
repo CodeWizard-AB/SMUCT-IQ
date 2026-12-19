@@ -21,7 +21,7 @@ def main(page: ft.Page):
             ),
             ft.Container(height=20),
             ft.Text(
-                "Welcome to the future of university examinations.",
+                "Welcome to the university examinations with the help of AI.",
                 size=16,
             ),
             ft.Text(
