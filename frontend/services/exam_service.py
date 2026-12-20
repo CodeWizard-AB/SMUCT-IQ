@@ -4,6 +4,9 @@
 #   PATCH  /api/v1/exams/{id}              -> change title, times, ...
 #   POST   /api/v1/exams/{id}/publish | close | archive | duplicate
 #   DELETE /api/v1/exams/{id}              -> delete a draft exam
+#   POST   /api/v1/exams/{id}/questions                  -> add a question  {question_id, marks, position}
+#   PATCH  /api/v1/exams/{id}/questions/{question_id}    -> change its marks / position  {marks, position}
+#   DELETE /api/v1/exams/{id}/questions/{question_id}    -> take it out of the exam
 # Every exam answer has the same shape, so normalize() handles all of them.
 
 from datetime import datetime, timezone
@@ -60,6 +63,20 @@ async def delete_exam(exam_id):
     await request("DELETE", f"{PREFIX}/{exam_id}", auth=True)
 
 
+async def add_exam_question(exam_id, question_id, marks, position):  # answers with the whole exam
+    body = {"question_id": question_id, "marks": marks, "position": position}
+    return normalize(await request("POST", f"{PREFIX}/{exam_id}/questions", data=body, auth=True))
+
+
+async def update_exam_question(exam_id, question_id, marks, position):
+    body = {"marks": marks, "position": position}
+    return normalize(await request("PATCH", f"{PREFIX}/{exam_id}/questions/{question_id}", data=body, auth=True))
+
+
+async def remove_exam_question(exam_id, question_id):
+    return normalize(await request("DELETE", f"{PREFIX}/{exam_id}/questions/{question_id}", auth=True))
+
+
 def normalize(raw):
     """Turn one exam from the server into the shape the screens use."""
     marks = raw.get("total_marks") or 0
@@ -75,7 +92,18 @@ def normalize(raw):
             "starts_at": raw.get("starts_at"),
             "ends_at": raw.get("ends_at"),
             "total_marks": marks,
-            "question_count": len(raw.get("questions") or [])}
+            "question_count": len(raw.get("questions") or []),
+            "questions": sorted((normalize_question(q) for q in raw.get("questions") or []),
+                                key=lambda q: q["position"])}
+
+
+def normalize_question(raw):
+    """One question inside an exam."""
+    marks = raw.get("marks") or 0
+    if isinstance(marks, float) and marks.is_integer():
+        marks = int(marks)
+    return {"id": raw.get("question_id"), "text": raw.get("question_text") or "",
+            "type": raw.get("question_type") or "", "marks": marks, "position": raw.get("position") or 0}
 
 
 def local_time(value):

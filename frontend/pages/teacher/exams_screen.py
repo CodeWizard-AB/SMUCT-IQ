@@ -4,6 +4,7 @@ import flet as ft
 
 from frontend.components.ui import GREY, banner, card
 from frontend.components.widgets import STATUS_COLORS, chip, screen, title
+from frontend.pages.teacher.exam_results_screen import exam_results_screen
 from frontend.services import course_service, exam_service, question_service
 from frontend.services.api import ApiError
 
@@ -13,7 +14,7 @@ STEP_ACTION = {"Draft": exam_service.publish_exam, "Scheduled": exam_service.pub
                "Published": exam_service.close_exam, "Closed": exam_service.archive_exam}
 
 
-def exams_screen(page):
+def exams_screen(page, nav=None):  # nav lets a screen open another screen (see dashboard.py)
     message, say = banner(page)  # red message box for errors
     status = ft.Text("", color=GREY)
     spinner = ft.ProgressRing(width=18, height=18, visible=False)
@@ -21,6 +22,12 @@ def exams_screen(page):
     exams = []          # the exams we loaded
     course_names = {}   # course id -> course name
     confirming = set()  # exams where "Delete" was clicked once and is waiting for a second click
+    editing = set()     # draft exams whose "Edit questions" panel is open
+    bank = []           # the teacher's question bank, loaded the first time a panel opens
+    bank_loaded = {"done": False}
+
+    def open_results(exam):  # show this exam's results screen in place of the list
+        nav["open"](exam_results_screen(page, exam, lambda: nav["open"](exams_screen(page, nav))))
 
     # ---------- one row per exam ----------
     def exam_row(exam):
@@ -34,6 +41,12 @@ def exams_screen(page):
         if step:
             buttons.append(ft.FilledButton(
                 step, on_click=lambda e: page.run_task(act, STEP_ACTION[exam["status"]], exam_id)))
+        if exam["status"] != "Draft" and nav is not None:
+            buttons.append(ft.OutlinedButton("Results", icon=ft.Icons.BAR_CHART,
+                                             on_click=lambda e: open_results(exam)))
+        if exam["status"] == "Draft":
+            buttons.append(ft.OutlinedButton("Edit questions", icon=ft.Icons.EDIT,
+                                             on_click=lambda e: page.run_task(toggle_questions, exam_id)))
         buttons.append(ft.OutlinedButton(
             "Duplicate", icon=ft.Icons.COPY, on_click=lambda e: page.run_task(act, exam_service.duplicate_exam, exam_id)))
         if exam["status"] == "Draft":  # only drafts can be deleted, and it takes two clicks
@@ -44,11 +57,82 @@ def exams_screen(page):
             else:
                 buttons.append(ft.OutlinedButton("Delete", icon=ft.Icons.DELETE_OUTLINE,
                                                  on_click=lambda e: ask_delete(exam_id, True)))
-        return card(ft.Row([ft.Column([ft.Row([ft.Text(exam["title"], weight=ft.FontWeight.BOLD),
+        top = ft.Row([ft.Column([ft.Row([ft.Text(exam["title"], weight=ft.FontWeight.BOLD),
                                                chip(exam["status"], STATUS_COLORS.get(exam["status"], GREY))],
                                               spacing=10),
                                        ft.Text(" · ".join(info), size=12, color=GREY)], spacing=2, expand=True),
-                            ft.Row(buttons, spacing=8, wrap=True)], spacing=8), padding=16)
+                      ft.Row(buttons, spacing=8, wrap=True)], spacing=8)
+        body = [top, questions_panel(exam)] if exam_id in editing and exam["status"] == "Draft" else [top]
+        return card(ft.Column(body, spacing=12), padding=16)
+
+    # ---------- "Edit questions": change marks, remove, or add questions in a draft exam ----------
+    def questions_panel(exam):
+        exam_id = exam["id"]
+        rows = []
+        for number, q in enumerate(exam["questions"], 1):
+            marks_box = ft.TextField(label="Marks", value=str(q["marks"]), width=90, keyboard_type=ft.KeyboardType.NUMBER)
+            rows.append(ft.Row([
+                ft.Text(f"{number}. {q['text']}", expand=True), marks_box,
+                ft.IconButton(ft.Icons.SAVE, tooltip="Save marks",
+                              on_click=lambda e, q=q, box=marks_box: page.run_task(change_marks, exam_id, q, box)),
+                ft.IconButton(ft.Icons.DELETE_OUTLINE, tooltip="Remove from this exam",
+                              on_click=lambda e, q=q: page.run_task(change_exam, exam_service.remove_exam_question,
+                                                                    exam_id, q["id"]))],
+                vertical_alignment=ft.CrossAxisAlignment.CENTER))
+        in_exam = {q["id"] for q in exam["questions"]}
+        options = [ft.DropdownOption(key=b["id"], text=b["text"][:90] + ("..." if len(b["text"]) > 90 else "")
+                                     + ("   [draft]" if b["status"] == "draft" else ""))
+                   for b in bank if b["id"] not in in_exam and b["status"] != "archived"]
+        pick = ft.Dropdown(label="Add a question from your bank", options=options, expand=True, border_radius=12)
+        add_marks = ft.TextField(label="Marks", value="1", width=90, keyboard_type=ft.KeyboardType.NUMBER)
+        add_button = ft.FilledButton("Add", icon=ft.Icons.ADD, on_click=lambda e: page.run_task(
+            add_question, exam_id, pick, add_marks, len(exam["questions"]) + 1))
+        return ft.Column([ft.Divider(), ft.Text("Questions in this exam", weight=ft.FontWeight.BOLD),
+                          *(rows or [ft.Text("No questions in this exam yet.", color=GREY)]),
+                          ft.Row([pick, add_marks, add_button], spacing=8)], spacing=8)
+
+    async def toggle_questions(exam_id):
+        if exam_id in editing:
+            editing.discard(exam_id)
+            render()
+            return
+        editing.add(exam_id)
+        if not bank_loaded["done"]:
+            try:
+                bank[:] = await question_service.list_questions()
+                bank_loaded["done"] = True
+            except ApiError as error:
+                say("error", str(error))
+        render()
+
+    async def change_exam(call, *args):  # add / change / remove a question: the server answers with the exam
+        message.visible = False
+        page.update()
+        problem, updated = None, None
+        try:
+            updated = await call(*args)
+        except ApiError as error:
+            problem = str(error)
+        if problem:
+            say("error", problem)
+            return
+        exams[:] = [updated if e["id"] == updated["id"] else e for e in exams]
+        render()
+
+    async def change_marks(exam_id, q, box):
+        if not box.value.strip().isdigit() or int(box.value) < 1:
+            say("error", "Marks must be a whole number, 1 or more.")
+            return
+        await change_exam(exam_service.update_exam_question, exam_id, q["id"], int(box.value), q["position"])
+
+    async def add_question(exam_id, pick, marks_box, position):
+        if not pick.value:
+            say("error", "Choose a question to add.")
+            return
+        if not marks_box.value.strip().isdigit() or int(marks_box.value) < 1:
+            say("error", "Marks must be a whole number, 1 or more.")
+            return
+        await change_exam(exam_service.add_exam_question, exam_id, pick.value, int(marks_box.value), position)
 
     def render():
         exam_list.controls = [exam_row(exam) for exam in exams]

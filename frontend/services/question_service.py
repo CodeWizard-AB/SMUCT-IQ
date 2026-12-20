@@ -84,4 +84,18 @@ def normalize(raw):
             "difficulty": difficulty if difficulty in ("Easy", "Medium", "Hard") else "Medium",
             "topic": str(topic), "marks": marks,
             "status": str(raw.get("status") or "").lower(),      # for example "draft" for AI questions
-            "job_id": raw.get("generation_job_id")}               # which AI job made it (None if typed by hand)
+            "job_id": raw.get("generation_job_id")}     
+            
+async def create_question(text, qtype, difficulty, explanation, topic, marks, level, language, options, correct):
+    """Save a question the teacher wrote. Returns the saved question (it includes its status)."""
+    kinds = {"MCQ": "mcq", "True/False": "true_false", "Short answer": "short_answer"}  # a guess, see /docs
+    return await request("POST", "/api/v1/questions", auth=True, data={
+        "question_text": text, "question_type": kinds.get(qtype, "mcq"), "difficulty": difficulty.lower(),
+        "explanation": explanation, "topic": topic, "marks": marks, "educational_level": level,
+        "language": language, "options": options, "correct_answer": correct})    
+        
+async def update_question(question_id, fields):
+    """Save changes to a question. fields is a dict such as {"question_text": ..., "marks": 2}.
+    Returns the saved question in the usual shape."""
+    body = await request("PATCH", f"/api/v1/questions/{question_id}", auth=True, data=fields)
+    return normalize(body)      # which AI job made it (None if typed by hand)
