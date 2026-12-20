@@ -1,3 +1,4 @@
+from backend.app.models.course import Course
 from backend.app.models.email_verification_token import EmailVerificationToken
 from backend.app.models.generation_job import GenerationJob
 from backend.app.models.generation_job_file import GenerationJobFile
@@ -24,4 +25,5 @@ __all__ = [
     "QuestionOption",
     "GenerationJob",
     "GenerationJobFile",
+    "Course",
 ]
