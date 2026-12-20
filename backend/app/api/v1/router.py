@@ -17,6 +17,10 @@ from backend.app.api.v1.student_performance import router as student_performance
 from backend.app.api.v1.student_results import attempt_results_router
 from backend.app.api.v1.student_results import router as student_results_router
 from backend.app.api.v1.teacher_dashboard import router as teacher_dashboard_router
+from backend.app.api.v1.teacher_results import (
+    exam_results_router,
+    result_adjustments_router,
+)
 
 # Create the main version-one API router.
 api_router = APIRouter(
@@ -40,4 +44,6 @@ api_router.include_router(student_performance_router)
 api_router.include_router(student_attempts_router)
 api_router.include_router(student_results_router)
 api_router.include_router(attempt_results_router)
+api_router.include_router(exam_results_router)
+api_router.include_router(result_adjustments_router)
 api_router.include_router(teacher_dashboard_router)
