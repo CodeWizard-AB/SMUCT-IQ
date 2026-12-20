@@ -9,6 +9,7 @@ from backend.app.api.v1.generation import router as generation_router
 
 # Import the question-bank router.
 from backend.app.api.v1.questions import router as questions_router
+from backend.app.api.v1.student_dashboard import router as student_dashboard_router
 
 # Create the main version-one API router.
 api_router = APIRouter(
@@ -25,3 +26,4 @@ api_router.include_router(questions_router)
 api_router.include_router(generation_router)
 api_router.include_router(courses_router)
 api_router.include_router(exams_router)
+api_router.include_router(student_dashboard_router)
