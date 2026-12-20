@@ -108,6 +108,9 @@ def create_exam(
         description=data.description,
         duration_minutes=data.duration_minutes,
         instructions=data.instructions,
+        pass_mark=data.pass_mark,
+        result_release_policy=data.result_release_policy,
+        show_correct_answers_after_release=data.show_correct_answers_after_release,
         status="draft",
         starts_at=data.starts_at.astimezone(UTC) if data.starts_at else None,
         ends_at=data.ends_at.astimezone(UTC) if data.ends_at else None,
@@ -201,6 +204,13 @@ def publish_exam(
         select(ExamQuestion.question_id).where(ExamQuestion.exam_id == exam.id)
     ).first():
         raise ValueError("Add at least one question before publishing an exam.")
+    total_marks = session.exec(
+        select(func.coalesce(func.sum(ExamQuestion.marks), 0)).where(
+            ExamQuestion.exam_id == exam.id
+        )
+    ).one()
+    if exam.pass_mark is not None and exam.pass_mark > total_marks:
+        raise ValueError("pass_mark cannot exceed the exam's total marks.")
 
     now = datetime.now(UTC)
     starts_at_value = (
@@ -369,6 +379,11 @@ def duplicate_exam(
         description=source_exam.description,
         duration_minutes=source_exam.duration_minutes,
         instructions=source_exam.instructions,
+        pass_mark=source_exam.pass_mark,
+        result_release_policy=source_exam.result_release_policy,
+        show_correct_answers_after_release=(
+            source_exam.show_correct_answers_after_release
+        ),
         status="draft",
     )
     session.add(duplicate)

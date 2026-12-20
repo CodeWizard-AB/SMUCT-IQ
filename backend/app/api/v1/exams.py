@@ -32,6 +32,7 @@ from backend.app.schemas.exam import (
     ExamUpdate,
     PublishExamRequest,
 )
+from backend.app.services.exam_result_service import release_due_exam_results
 
 # Import exam business operations.
 from backend.app.services.exam_service import (
@@ -109,6 +110,11 @@ def build_exam_read(session: Session, exam: Exam) -> ExamRead:
         description=exam.description,
         duration_minutes=exam.duration_minutes,
         instructions=exam.instructions,
+        pass_mark=exam.pass_mark,
+        result_release_policy=exam.result_release_policy,
+        show_correct_answers_after_release=(
+            exam.show_correct_answers_after_release
+        ),
         status=exam.status,
         starts_at=exam.starts_at,
         ends_at=exam.ends_at,
@@ -283,7 +289,9 @@ def close_teacher_exam(
     synchronize_exam_lifecycle(session)
     exam = get_teacher_exam(session, exam_id, current_user.id)
     try:
-        return build_exam_read(session, close_exam(session, exam))
+        closed_exam = close_exam(session, exam)
+        release_due_exam_results(session, closed_exam.id)
+        return build_exam_read(session, closed_exam)
     except ExamStateError as error:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
