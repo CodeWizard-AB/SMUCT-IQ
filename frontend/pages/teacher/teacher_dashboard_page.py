@@ -15,6 +15,7 @@ from frontend.services import session
 
 def teacher_dashboard_page(page, go):
     user = session.user
+    nav = {}  # lets a screen open another screen, such as Exams opening the results of one exam
     return dashboard_layout(page, go, user, [
         ("Overview", ft.Icons.DASHBOARD, lambda: overview_screen(page)),
         ("Courses", ft.Icons.SCHOOL, lambda: courses_screen(page)),
@@ -22,6 +23,6 @@ def teacher_dashboard_page(page, go):
         ("Create question", ft.Icons.EDIT_NOTE, lambda: create_question_screen(page)),
         ("AI generate", ft.Icons.AUTO_AWESOME, lambda: ai_generate_screen(page)),
         ("Create exam", ft.Icons.ADD_CIRCLE, lambda: create_exam_screen(page)),
-        ("Exams", ft.Icons.ASSIGNMENT, lambda: exams_screen(page)),
+        ("Exams", ft.Icons.ASSIGNMENT, lambda: exams_screen(page, nav)),
         ("Profile", ft.Icons.PERSON, lambda: profile_screen(page, go, user)),
-])
+    ], nav=nav)
