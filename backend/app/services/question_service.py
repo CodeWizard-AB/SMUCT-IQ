@@ -35,12 +35,16 @@ def save_generated_questions(
             created_by=teacher_id,
             generation_job_id=generation_job_id,
             question_text=generated_question.question_text,
-            question_type="mcq",
+            question_type=generated_question.question_type,
             difficulty=generated_question.difficulty,
             explanation=generated_question.explanation,
             status="draft",
             source_type=source_type,
-            topic=topic,
+            topic=generated_question.topic or topic,
+            marks=generated_question.marks,
+            educational_level=generated_question.educational_level,
+            language=generated_question.language,
+            correct_answer=generated_question.correct_answer,
         )
 
         # Add the question to the current database session.

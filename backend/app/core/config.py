@@ -24,7 +24,7 @@ class Settings(BaseSettings):
     JWT_SECRET_KEY: SecretStr
     JWT_ALGORITHM: str = 'HS256'
 
-    ACCESS_TOKEN_EXPIRE_MINUTES: int = 15
+    ACCESS_TOKEN_EXPIRE_MINUTES: int = 150
     REFRESH_TOKEN_EXPIRE_DAYS: int = 7
 
     JWT_ISSUER: str = "smuct-iq"

@@ -85,13 +85,15 @@ def test_question_with_multiple_correct_options():
         GeneratedQuestionResponse.model_validate(data)
 
 
-# Test that a question with fewer than four options is rejected.
-def test_question_with_three_options():
+# Test that a question with fewer than two options is rejected.
+def test_question_with_one_option():
 
     # Create a valid response first.
     data = create_valid_response()
 
-    # Remove the fourth option.
+    # Remove all but the first option.
+    data["questions"][0]["options"].pop()
+    data["questions"][0]["options"].pop()
     data["questions"][0]["options"].pop()
 
     # Confirm that Pydantic rejects the invalid response.

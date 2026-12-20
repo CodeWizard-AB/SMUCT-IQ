@@ -33,7 +33,7 @@ class GenerationJob(TimestampMixin, table=True):
     )
 
     # Store the input method used by the teacher.
-    # Allowed values: topic, text, file.
+    # Supported sources include topic, text, existing questions, and files.
     input_type: str = Field(
         max_length=20,
         index=True,
@@ -49,6 +49,12 @@ class GenerationJob(TimestampMixin, table=True):
     # This field is optional because topic-based generation
     # does not require source text.
     source_text: str | None = Field(
+        default=None,
+        sa_type=Text,
+    )
+
+    # Store the teacher's additional directions for the AI.
+    instructions: str | None = Field(
         default=None,
         sa_type=Text,
     )
@@ -75,6 +81,38 @@ class GenerationJob(TimestampMixin, table=True):
     difficulty: str = Field(
         default="medium",
         max_length=20,
+    )
+
+    # Store the requested question type.
+    question_type: str = Field(
+        default="mcq",
+        max_length=20,
+    )
+
+    # Store the requested educational level.
+    educational_level: str | None = Field(
+        default=None,
+        max_length=100,
+    )
+
+    # Store marks requested for every generated question.
+    marks: int = Field(
+        default=1,
+        ge=1,
+        le=100,
+    )
+
+    # Store the requested output language.
+    language: str = Field(
+        default="English",
+        max_length=50,
+    )
+
+    # Store the number of options requested for MCQs.
+    mcq_options_count: int = Field(
+        default=4,
+        ge=2,
+        le=10,
     )
 
     # Track the generation process.

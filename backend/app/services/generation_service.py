@@ -1,5 +1,5 @@
 # Import timezone-aware date and time utilities.
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 # Import UUID to identify teachers and generation jobs.
 from uuid import UUID
@@ -8,10 +8,12 @@ from uuid import UUID
 from sqlmodel import Session
 
 # Import the Gemini question generation function.
-from backend.app.ai.question_generator import generate_mcq_questions
+from backend.app.ai.question_generator import generate_questions
 
 # Import the GenerationJob database model.
 from backend.app.models.generation_job import GenerationJob
+from backend.app.models.generation_job_file import GenerationJobFile
+from backend.app.schemas.generation import GenerationJobFileCreate
 
 # Import the question persistence service.
 from backend.app.services.question_service import save_generated_questions
@@ -26,6 +28,18 @@ def generate_questions_for_job(
     source_text: str | None,
     question_count: int,
     difficulty: str,
+    question_type: str = "mcq",
+    educational_level: str | None = None,
+    marks: int = 1,
+    language: str = "English",
+    mcq_options_count: int = 4,
+    existing_questions: str | None = None,
+    source_filename: str | None = None,
+    source_mime_type: str | None = None,
+    image_data_url: str | None = None,
+    image_data_urls: list[str] | None = None,
+    teacher_instructions: str | None = None,
+    uploaded_files: list[GenerationJobFileCreate] | None = None,
 ) -> GenerationJob:
 
     # Create a new generation job.
@@ -34,8 +48,16 @@ def generate_questions_for_job(
         input_type=input_type,
         topic=topic,
         source_text=source_text,
+        instructions=teacher_instructions,
         question_count=question_count,
         difficulty=difficulty,
+        question_type=question_type,
+        educational_level=educational_level,
+        marks=marks,
+        language=language,
+        mcq_options_count=mcq_options_count,
+        source_filename=source_filename,
+        source_mime_type=source_mime_type,
         status="processing",
     )
 
@@ -51,15 +73,36 @@ def generate_questions_for_job(
 
     # Preserve the job ID for reliable error handling.
     job_id = job.id
+    for uploaded_file in uploaded_files or []:
+        session.add(
+            GenerationJobFile(
+                generation_job_id=job_id,
+                imagekit_file_id=uploaded_file.imagekit_file_id,
+                url=uploaded_file.url,
+                filename=uploaded_file.filename,
+                mime_type=uploaded_file.mime_type,
+                size_bytes=uploaded_file.size_bytes,
+            )
+        )
+    session.commit()
 
     try:
 
         # Ask Gemini to generate the requested MCQs.
-        generated_response = generate_mcq_questions(
+        generated_response = generate_questions(
             topic=topic,
             source_text=source_text,
             question_count=question_count,
             difficulty=difficulty,
+            question_type=question_type,
+            educational_level=educational_level,
+            marks=marks,
+            language=language,
+            mcq_options_count=mcq_options_count,
+            existing_questions=existing_questions,
+            image_data_url=image_data_url,
+            image_data_urls=image_data_urls,
+            teacher_instructions=teacher_instructions,
         )
 
         # Save the generated questions and their options.
@@ -80,7 +123,7 @@ def generate_questions_for_job(
         job.generated_count = len(saved_questions)
 
         # Record when generation completed.
-        job.completed_at = datetime.now(timezone.utc)
+        job.completed_at = datetime.now(UTC)
 
         # Commit questions, options, and job status together.
         session.commit()
@@ -109,7 +152,7 @@ def generate_questions_for_job(
             failed_job.error_message = str(error)[:5000]
 
             # Record when the failure occurred.
-            failed_job.completed_at = datetime.now(timezone.utc)
+            failed_job.completed_at = datetime.now(UTC)
 
             # Save the failed job status.
             session.commit()
