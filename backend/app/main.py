@@ -14,6 +14,8 @@ from backend.app.api.v1.router import api_router
 from backend.app.core.config import settings
 from backend.app.database.health import check_database_connection
 from backend.app.database.session import engine
+from backend.app.services.exam_attempt_service import synchronize_expired_attempts
+from backend.app.services.exam_result_service import release_due_exam_results
 from backend.app.services.exam_service import synchronize_exam_lifecycle
 
 # Configure the application logger for background lifecycle errors.
@@ -24,6 +26,8 @@ logger = logging.getLogger(__name__)
 def _synchronize_exam_states() -> None:
     with Session(engine) as session:
         synchronize_exam_lifecycle(session)
+        synchronize_expired_attempts(session)
+        release_due_exam_results(session)
 
 
 # Poll on a short interval so scheduled publishing and closing happen promptly.
@@ -32,7 +36,9 @@ async def _exam_lifecycle_sweeper() -> None:
         try:
             await asyncio.to_thread(_synchronize_exam_states)
         except Exception:
-            logger.exception("Could not synchronize scheduled exam states.")
+            logger.exception(
+                "Could not synchronize exam, attempt, and result states."
+            )
         await asyncio.sleep(15)
 
 

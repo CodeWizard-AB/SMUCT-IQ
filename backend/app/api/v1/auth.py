@@ -1,61 +1,46 @@
-# Import APIRouter to organize authentication endpoints.
-from fastapi import APIRouter, Depends, HTTPException, status, Request
-
-# Import Session to work with our database session.
+# Import authentication endpoint and request utilities.
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlmodel import Session
 
-# Import our existing database session dependency.
-from backend.app.database.session import get_session
-
-# Import the registration business logic.
-from backend.app.services.auth import register_user
-
-# Import the registration request and message response schemas.
-from backend.app.schemas.auth import RegisterRequest, MessageResponse
-
-# Import the email verification request schema.
-from backend.app.schemas.auth import VerifyEmailRequest
-
-# Import the email verification business logic.
-from backend.app.services.auth import verify_user_email
-
-# Import the development email delivery service.
-from backend.app.services.email import send_verification_email
-
-# Import the login request schema.
-from backend.app.schemas.auth import LoginRequest, TokenResponse
-
-# Import the login business logic.
-from backend.app.services.auth import login_user
-
-# Import the refresh request schema.
-from backend.app.schemas.auth import RefreshRequest
-
-# Import the refresh token business logic.
-from backend.app.services.auth import refresh_user_session
-
-# Import the logout request schema.
-from backend.app.schemas.auth import LogoutRequest
-
-# Import the logout service.
-from backend.app.services.auth import logout_user
-
-# Import the response schema.
-from backend.app.schemas.auth import MessageResponse
-
-# Import the reusable authenticated-user dependency.
+# Import authentication dependencies and the shared database session.
 from backend.app.core.dependencies import get_current_user
-
-# Import the logout-all business logic.
-from backend.app.services.auth import logout_all_user_sessions
-
-# Import the User database model.
+from backend.app.database.session import get_session
 from backend.app.models.user import User
 
-# Import the user profile response schema.
+# Import authentication and password request/response schemas.
+from backend.app.schemas.auth import (
+    ChangePasswordRequest,
+    ForgotPasswordRequest,
+    LoginRequest,
+    LogoutRequest,
+    MessageResponse,
+    RefreshRequest,
+    RegisterRequest,
+    ResendVerificationRequest,
+    ResetPasswordRequest,
+    TokenResponse,
+    VerifyEmailRequest,
+)
 from backend.app.schemas.user import UserRead
 
-# Import the user profile service.
+# Import authentication services and development email delivery.
+from backend.app.services.auth import (
+    change_user_password,
+    create_password_reset_request,
+    create_verification_resend,
+    login_user,
+    logout_all_user_sessions,
+    logout_user,
+    refresh_user_session,
+    register_user,
+    reset_user_password,
+    verify_user_email,
+)
+from backend.app.services.email import (
+    ensure_email_delivery_configured,
+    send_password_reset_email,
+    send_verification_email,
+)
 from backend.app.services.users import get_user_profile
 
 # Create the authentication router.
@@ -86,10 +71,17 @@ def register(
     # Receive a database session through dependency injection.
     session: Session = Depends(get_session),
 ) -> MessageResponse:
+    try:
+        ensure_email_delivery_configured()
+    except RuntimeError as error:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=str(error),
+        ) from error
 
     # Execute the registration business logic.
     try:
-        # Create the user, assign the student role, and prepare verification.
+        # Create the account with its selected public role.
         user, verification_token = register_user(data, session)
 
         # Send the verification token through the development email service.
@@ -109,7 +101,7 @@ def register(
 
     # Return a safe response without exposing the verification token.
     return MessageResponse(
-        message="Registration successful. Email verification delivery is not configured yet."
+        message="Registration successful. Check the email channel for your verification token."
     )
 
 
@@ -336,3 +328,97 @@ def get_me(
 
     # Convert the profile data into the response schema.
     return UserRead.model_validate(profile)
+
+
+# Resend verification instructions without revealing whether an email exists.
+@router.post(
+    "/resend-verification",
+    response_model=MessageResponse,
+)
+def resend_verification(
+    data: ResendVerificationRequest,
+    session: Session = Depends(get_session),
+) -> MessageResponse:
+    try:
+        ensure_email_delivery_configured()
+    except RuntimeError as error:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=str(error),
+        ) from error
+    verification = create_verification_resend(str(data.email), session)
+    if verification is not None:
+        email, verification_token = verification
+        send_verification_email(email, verification_token)
+    return MessageResponse(
+        message="If the account exists and needs verification, instructions have been sent."
+    )
+
+
+# Change the authenticated user's password and revoke their refresh sessions.
+@router.post(
+    "/change-password",
+    response_model=MessageResponse,
+)
+def change_password(
+    data: ChangePasswordRequest,
+    current_user: User = Depends(get_current_user),
+    session: Session = Depends(get_session),
+) -> MessageResponse:
+    try:
+        change_user_password(
+            current_user.id,
+            data.current_password,
+            data.new_password,
+            session,
+        )
+    except ValueError as error:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=str(error),
+        ) from error
+    return MessageResponse(message="Password changed successfully.")
+
+
+# Start a password reset without disclosing whether the email is registered.
+@router.post(
+    "/forgot-password",
+    response_model=MessageResponse,
+)
+def forgot_password(
+    data: ForgotPasswordRequest,
+    session: Session = Depends(get_session),
+) -> MessageResponse:
+    try:
+        ensure_email_delivery_configured()
+    except RuntimeError as error:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=str(error),
+        ) from error
+    reset_request = create_password_reset_request(str(data.email), session)
+    if reset_request is not None:
+        email, reset_token = reset_request
+        send_password_reset_email(email, reset_token)
+    return MessageResponse(
+        message="If the account exists, password reset instructions have been sent."
+    )
+
+
+# Consume a valid reset token and replace the account password.
+@router.post(
+    "/reset-password",
+    response_model=MessageResponse,
+)
+def reset_password(
+    data: ResetPasswordRequest,
+    session: Session = Depends(get_session),
+) -> MessageResponse:
+    try:
+        reset_user_password(data.token, data.new_password, session)
+    except ValueError as error:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=str(error),
+        ) from error
+    return MessageResponse(message="Password reset successfully.")
