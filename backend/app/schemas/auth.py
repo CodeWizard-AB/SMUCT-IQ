@@ -2,13 +2,9 @@
 from typing import Literal
 
 # Import BaseModel to define API schemas.
-from pydantic import BaseModel
-
 # Import EmailStr to validate email addresses.
-from pydantic import EmailStr
-
 # Import Field to define validation constraints.
-from pydantic import Field
+from pydantic import BaseModel, EmailStr, Field, field_validator
 
 
 # Define the data structure required when a user registers.
@@ -22,6 +18,17 @@ class RegisterRequest(BaseModel):
 
     # Require a password between 12 and 128 characters.
     password: str = Field(min_length=12, max_length=128)
+
+    # Allow public registration only for student and teacher roles.
+    role: Literal["student", "teacher"] = "student"
+
+    @field_validator("full_name")
+    @classmethod
+    def normalize_full_name(cls, value: str) -> str:
+        normalized = value.strip()
+        if len(normalized) < 2:
+            raise ValueError("Full name must contain at least two characters.")
+        return normalized
 
 
 # Define the data structure required when a user logs in.
@@ -46,6 +53,23 @@ class ResendVerificationRequest(BaseModel):
 
     # Receive the email address of the account.
     email: EmailStr
+
+
+# Define credentials required to change an authenticated user's password.
+class ChangePasswordRequest(BaseModel):
+    current_password: str = Field(min_length=1, max_length=128)
+    new_password: str = Field(min_length=12, max_length=128)
+
+
+# Define the email address that should receive password reset instructions.
+class ForgotPasswordRequest(BaseModel):
+    email: EmailStr
+
+
+# Define the token and new password used to reset an account password.
+class ResetPasswordRequest(BaseModel):
+    token: str = Field(min_length=32, max_length=512)
+    new_password: str = Field(min_length=12, max_length=128)
 
 
 # Define the data structure required to refresh an access token.

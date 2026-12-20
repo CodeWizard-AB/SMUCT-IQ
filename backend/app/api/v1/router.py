@@ -21,6 +21,7 @@ from backend.app.api.v1.teacher_results import (
     exam_results_router,
     result_adjustments_router,
 )
+from backend.app.api.v1.users import router as users_router
 
 # Create the main version-one API router.
 api_router = APIRouter(
@@ -47,3 +48,4 @@ api_router.include_router(attempt_results_router)
 api_router.include_router(exam_results_router)
 api_router.include_router(result_adjustments_router)
 api_router.include_router(teacher_dashboard_router)
+api_router.include_router(users_router)

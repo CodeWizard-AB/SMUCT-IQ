@@ -1,28 +1,73 @@
-from backend.app.models import User, Role, EmailVerificationToken, UserRole
-from backend.app.schemas.auth import RegisterRequest, LogoutRequest
-from sqlmodel import Session, select
-from backend.app.core.security import hash_password
-from datetime import datetime, timedelta, timezone
-from sqlalchemy.exc import IntegrityError
-import secrets
 import hashlib
-from datetime import timedelta
-from backend.app.models import RefreshSession
-from backend.app.schemas.auth import LoginRequest, TokenResponse
+import secrets
+from datetime import UTC, datetime, timedelta
+from uuid import UUID
+
+from sqlalchemy.exc import IntegrityError
+from sqlmodel import Session, select
+
 from backend.app.core.config import settings
 from backend.app.core.security import (
-    verify_password,
     create_access_token,
     generate_refresh_token,
+    hash_password,
     hash_refresh_token,
+    verify_password,
 )
-from backend.app.schemas.auth import RefreshRequest
-from backend.app.models import RefreshSession
-from uuid import UUID
+from backend.app.models import (
+    EmailVerificationToken,
+    PasswordResetToken,
+    RefreshSession,
+    Role,
+    User,
+    UserRole,
+)
+from backend.app.schemas.auth import (
+    LoginRequest,
+    LogoutRequest,
+    RefreshRequest,
+    RegisterRequest,
+    TokenResponse,
+)
+
+
+# Treat database timestamps without timezone data as UTC.
+def _as_utc(value: datetime) -> datetime:
+    if value.tzinfo is None:
+        return value.replace(tzinfo=UTC)
+    return value.astimezone(UTC)
+
+
+# Hash one-time tokens before storing or searching for them.
+def _hash_one_time_token(token: str) -> str:
+    return hashlib.sha256(token.encode("utf-8")).hexdigest()
+
+
+# Revoke every active refresh session after a password security event.
+def _revoke_active_sessions(
+    user_id: UUID,
+    session: Session,
+    now: datetime,
+) -> None:
+    active_sessions = session.exec(
+        select(RefreshSession)
+        .where(
+            RefreshSession.user_id == user_id,
+            RefreshSession.revoked_at.is_(None),
+        )
+        .with_for_update()
+    ).all()
+    for active_session in active_sessions:
+        active_session.revoked_at = now
+        active_session.last_used_at = now
+        session.add(active_session)
 
 
 def register_user(data: RegisterRequest, session: Session) -> tuple[User, str]:
     normalized_email = str(data.email).strip().lower()
+
+    if data.role not in {"student", "teacher"}:
+        raise ValueError("Registration is allowed only for students or teachers.")
 
     existing_user = session.exec(
         select(User).where(User.email == normalized_email)
@@ -31,12 +76,14 @@ def register_user(data: RegisterRequest, session: Session) -> tuple[User, str]:
     if existing_user:
         raise ValueError("An account with this email already exists.")
 
-    student_role = session.exec(
-        select(Role).where(Role.name == "student")
+    registration_role = session.exec(
+        select(Role).where(Role.name == data.role)
     ).first()
 
-    if student_role is None:
-        raise RuntimeError("The student role has not been configured.")
+    if registration_role is None:
+        raise RuntimeError(
+            f"The {data.role} role has not been configured."
+        )
 
     password_hash = hash_password(data.password)
 
@@ -52,10 +99,9 @@ def register_user(data: RegisterRequest, session: Session) -> tuple[User, str]:
     session.flush()
 
     verification_token = secrets.token_urlsafe(48)
-    verification_token_hash = hashlib.sha256(
-        verification_token.encode('utf-8')).hexdigest()
+    verification_token_hash = _hash_one_time_token(verification_token)
 
-    expires_at = datetime.now(timezone.utc) + timedelta(hours=24)
+    expires_at = datetime.now(UTC) + timedelta(hours=24)
 
     verification_record = EmailVerificationToken(
         user_id=user.id,
@@ -67,7 +113,7 @@ def register_user(data: RegisterRequest, session: Session) -> tuple[User, str]:
 
     user_role = UserRole(
         user_id=user.id,
-        role_id=student_role.id,
+        role_id=registration_role.id,
     )
 
     session.add(user_role)
@@ -103,9 +149,7 @@ def verify_user_email(
     token = token.strip()
 
     # Generate the SHA-256 hash of the submitted token.
-    token_hash = hashlib.sha256(
-        token.encode("utf-8")
-    ).hexdigest()
+    token_hash = _hash_one_time_token(token)
 
     # Find the verification record matching the submitted token hash.
     verification_record = session.exec(
@@ -123,10 +167,10 @@ def verify_user_email(
         raise ValueError("This verification token has already been used.")
 
     # Get the current time in UTC.
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
 
     # Reject tokens that have expired.
-    if verification_record.expires_at <= now:
+    if _as_utc(verification_record.expires_at) <= now:
         raise ValueError("This verification token has expired.")
 
     # Find the user associated with the verification record.
@@ -214,7 +258,7 @@ def login_user(
 
     # Calculate the refresh session expiration time.
     expires_at = (
-        datetime.now(timezone.utc)
+        datetime.now(UTC)
         + timedelta(days=settings.REFRESH_TOKEN_EXPIRE_DAYS)
     )
 
@@ -262,7 +306,7 @@ def refresh_user_session(
 ) -> TokenResponse:
 
     # Get the current time in UTC.
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
 
     # Hash the refresh token submitted by the client.
     submitted_token_hash = hash_refresh_token(data.refresh_token)
@@ -304,7 +348,7 @@ def refresh_user_session(
         )
 
     # Check whether the refresh session has expired.
-    if refresh_session.expires_at <= now:
+    if _as_utc(refresh_session.expires_at) <= now:
 
         # Mark the expired refresh session as revoked.
         refresh_session.revoked_at = now
@@ -422,7 +466,7 @@ def logout_user(
 ) -> None:
 
     # Get the current time in UTC.
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
 
     # Hash the refresh token submitted by the client.
     submitted_token_hash = hash_refresh_token(data.refresh_token)
@@ -459,7 +503,7 @@ def logout_all_user_sessions(
 ) -> int:
 
     # Get the current time in UTC.
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
 
     # Find every active refresh session belonging to this user.
     active_sessions = session.exec(
@@ -480,3 +524,155 @@ def logout_all_user_sessions(
 
     # Return the number of sessions that were revoked.
     return len(active_sessions)
+
+
+# Create a fresh verification token only for an active, unverified account.
+def create_verification_resend(
+    email: str,
+    session: Session,
+) -> tuple[str, str] | None:
+    normalized_email = email.strip().lower()
+    user = session.exec(
+        select(User)
+        .where(User.email == normalized_email)
+        .with_for_update()
+    ).first()
+    if user is None or user.is_verified or not user.is_active:
+        return None
+
+    now = datetime.now(UTC)
+    old_tokens = session.exec(
+        select(EmailVerificationToken)
+        .where(
+            EmailVerificationToken.user_id == user.id,
+            EmailVerificationToken.used_at.is_(None),
+        )
+        .with_for_update()
+    ).all()
+    for old_token in old_tokens:
+        old_token.used_at = now
+        session.add(old_token)
+
+    verification_token = secrets.token_urlsafe(48)
+    session.add(
+        EmailVerificationToken(
+            user_id=user.id,
+            token_hash=_hash_one_time_token(verification_token),
+            expires_at=now + timedelta(hours=24),
+        )
+    )
+    session.commit()
+    return user.email, verification_token
+
+
+# Issue a time-limited password reset token without revealing account status.
+def create_password_reset_request(
+    email: str,
+    session: Session,
+) -> tuple[str, str] | None:
+    normalized_email = email.strip().lower()
+    user = session.exec(
+        select(User).where(User.email == normalized_email)
+    ).first()
+    if user is None or not user.is_active:
+        return None
+
+    now = datetime.now(UTC)
+    old_tokens = session.exec(
+        select(PasswordResetToken)
+        .where(
+            PasswordResetToken.user_id == user.id,
+            PasswordResetToken.used_at.is_(None),
+        )
+        .with_for_update()
+    ).all()
+    for old_token in old_tokens:
+        old_token.used_at = now
+        session.add(old_token)
+
+    reset_token = secrets.token_urlsafe(48)
+    session.add(
+        PasswordResetToken(
+            user_id=user.id,
+            token_hash=_hash_one_time_token(reset_token),
+            expires_at=now + timedelta(hours=1),
+        )
+    )
+    session.commit()
+    return user.email, reset_token
+
+
+# Change a password after verifying the current password and revoke sessions.
+def change_user_password(
+    user_id: UUID,
+    current_password: str,
+    new_password: str,
+    session: Session,
+) -> None:
+    user = session.exec(
+        select(User).where(User.id == user_id).with_for_update()
+    ).first()
+    if user is None:
+        raise ValueError("User account does not exist.")
+    if not verify_password(current_password, user.password_hash):
+        raise ValueError("Current password is incorrect.")
+    if verify_password(new_password, user.password_hash):
+        raise ValueError("The new password must be different.")
+
+    now = datetime.now(UTC)
+    user.password_hash = hash_password(new_password)
+    session.add(user)
+    _revoke_active_sessions(user.id, session, now)
+    session.commit()
+
+
+# Consume a password reset token, update the password, and revoke sessions.
+def reset_user_password(
+    token: str,
+    new_password: str,
+    session: Session,
+) -> User:
+    token_record = session.exec(
+        select(PasswordResetToken)
+        .where(
+            PasswordResetToken.token_hash
+            == _hash_one_time_token(token.strip())
+        )
+        .with_for_update()
+    ).first()
+    if token_record is None:
+        raise ValueError("Invalid password reset token.")
+    if token_record.used_at is not None:
+        raise ValueError("This password reset token has already been used.")
+
+    now = datetime.now(UTC)
+    if _as_utc(token_record.expires_at) <= now:
+        raise ValueError("This password reset token has expired.")
+
+    user = session.get(User, token_record.user_id)
+    if user is None or not user.is_active:
+        raise ValueError("User account is unavailable.")
+
+    user.password_hash = hash_password(new_password)
+    token_record.used_at = now
+    other_tokens = session.exec(
+        select(PasswordResetToken)
+        .where(
+            PasswordResetToken.user_id == user.id,
+            PasswordResetToken.id != token_record.id,
+            PasswordResetToken.used_at.is_(None),
+        )
+        .with_for_update()
+    ).all()
+    for other_token in other_tokens:
+        other_token.used_at = now
+        session.add(other_token)
+    session.add_all([user, token_record])
+    _revoke_active_sessions(user.id, session, now)
+    try:
+        session.commit()
+    except IntegrityError:
+        session.rollback()
+        raise
+    session.refresh(user)
+    return user
