@@ -1,17 +1,16 @@
 # question_service.py: the Question Bank endpoints.   GET /api/v1/questions  ->  the teacher's questions.
 #
-# The field names in normalize() are our best guess. Compare them with the "Responses" example of
-# GET /questions on the /docs page. If a name differs, this is the only file to change.
+# The server sends questions in pages (page_size is at most 100), so list_questions() keeps asking until
+# it has them all. normalize() uses the field names from the /docs page.
 
 from frontend.services.api import request
 
 PREFIX = "/api/v1/questions"
+PAGE_SIZE = 100  # the most the server allows
 
 TYPES = {"mcq": "MCQ", "multiple_choice": "MCQ", "true_false": "True/False", "truefalse": "True/False",
          "short_answer": "Short answer", "short": "Short answer"}
 
-
-PAGE_SIZE = 100  # the most the server allows
 
 async def list_questions():
     """All of the teacher's questions (the server sends them in pages), ready for question_card()."""
@@ -63,4 +62,6 @@ def normalize(raw):
             "type": kind, "options": options, "correct": "" if correct is None else str(correct),
             "explanation": raw.get("explanation") or "No explanation.",
             "difficulty": difficulty if difficulty in ("Easy", "Medium", "Hard") else "Medium",
-            "topic": str(topic), "marks": marks}
+            "topic": str(topic), "marks": marks,
+            "status": str(raw.get("status") or "").lower(),      # for example "draft" for AI questions
+            "job_id": raw.get("generation_job_id")}               # which AI job made it (None if typed by hand)

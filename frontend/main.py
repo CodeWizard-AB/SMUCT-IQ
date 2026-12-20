@@ -29,6 +29,7 @@ PAGES = {
 def main(page: ft.Page):
     page.title = "SMUCT IQ"
     page.theme = ft.Theme(color_scheme_seed=TEAL)
+    page.bgcolor = ft.Colors.SURFACE_CONTAINER_LOW  # a soft tint behind the white cards
     page.horizontal_alignment = ft.CrossAxisAlignment.CENTER
 
     def go(name, **options):  # show another page: go("login"), go("dashboard")

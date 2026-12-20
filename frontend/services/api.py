@@ -32,11 +32,11 @@ def error_text(response):
     return f"Server error ({response.status_code})."
 
 
-async def _send(method, path, data=None, form=None, token=None):
+async def _send(method, path, data=None, form=None, token=None, timeout=30):
     headers = {"Authorization": f"Bearer {token}"} if token else {}
     try:
-        # 30 seconds because a free cloud database can be slow to wake up
-        async with httpx.AsyncClient(base_url=BASE_URL, timeout=30) as client:
+        # 30 seconds by default because a free cloud database can be slow to wake up
+        async with httpx.AsyncClient(base_url=BASE_URL, timeout=timeout) as client:
             return await client.request(method, path, json=data, data=form, headers=headers)
     except httpx.TimeoutException:
         raise ApiError("The server took too long to answer. Try again.")
@@ -57,14 +57,15 @@ async def refresh_tokens():
     return True
 
 
-async def request(method, path, data=None, form=None, auth=False):
+async def request(method, path, data=None, form=None, auth=False, timeout=30):
     """Send a request. Returns the JSON answer (a dict), or raises ApiError.
-    auth=True adds the login token, and quietly refreshes it once if it expired."""
+    auth=True adds the login token, and quietly refreshes it once if it expired.
+    timeout is in seconds (slow jobs like AI generation pass a bigger number)."""
     token = session.access_token if auth else None
-    response = await _send(method, path, data, form, token)
+    response = await _send(method, path, data, form, token, timeout)
 
     if response.status_code == 401 and auth and await refresh_tokens():
-        response = await _send(method, path, data, form, session.access_token)
+        response = await _send(method, path, data, form, session.access_token, timeout)
 
     if response.is_error:
         raise ApiError(error_text(response), response.status_code)

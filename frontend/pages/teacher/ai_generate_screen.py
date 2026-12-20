@@ -4,16 +4,20 @@
 #   | 4 ways to give input        |  Generated questions        |
 #   | + settings (number, type,   |  (each with answer,         |
 #   |   difficulty, level ...)    |   explanation, marks ...)   |
-#   |                             |   [Save to bank] [Generate] |
+#   |                             |              [Generate]     |
 #   +-----------------------------+-----------------------------+
 #
-# Look only: no server yet, so Generate shows SAMPLE questions in the final shape.
+# Generate sends the request to POST /api/v1/generation/questions, waits for the job to finish, then shows
+# the new questions. The server saves them to the question bank as drafts.
+# File upload is not connected yet (it needs a file upload request).
 
 import flet as ft
 
-from frontend.components.question_card import question_card, sample_question
-from frontend.components.ui import GREY, card
+from frontend.components.question_card import question_card
+from frontend.components.ui import GREY, banner, card
 from frontend.components.widgets import dropdown
+from frontend.services import generation_service, question_service
+from frontend.services.api import ApiError
 
 METHODS = [("topic", "Topic", ft.Icons.LIGHTBULB), ("text", "Text", ft.Icons.NOTES),
            ("file", "File", ft.Icons.UPLOAD_FILE), ("existing", "Existing", ft.Icons.COPY_ALL)]
@@ -24,6 +28,7 @@ def ai_generate_screen(page):
     picker = ft.FilePicker()
     page.services.append(picker)  # the file chooser has to be registered with the page
     chosen = {"method": "topic", "file": None}
+    message, say = banner(page)  # red message box for errors
 
     # ---------- the 4 ways to give input ----------
     prompt = ft.TextField(label="Describe what you want", multiline=True, min_lines=4, max_lines=6,
@@ -79,8 +84,8 @@ def ai_generate_screen(page):
     qtype = dropdown("Question type", ["MCQ", "True/False", "Short answer"])
     difficulty = dropdown("Difficulty", ["Easy", "Medium", "Hard"], "Medium")
     level = dropdown("Educational level", ["School", "College", "University", "Professional"], "University")
-    subject = ft.TextField(label="Topic or subject", hint_text="Database normalization")
-    marks = ft.TextField(label="Marks per question", value="1", expand=True,
+    subject = ft.TextField(label="Topic or subject", hint_text="Database normalization", border_radius=12)
+    marks = ft.TextField(label="Marks per question", value="1", expand=True, border_radius=12,
                          keyboard_type=ft.KeyboardType.NUMBER)
     language = dropdown("Language", ["English", "Bangla"])
     option_count = dropdown("Number of MCQ options", ["2", "3", "4", "5"], "4")
@@ -104,7 +109,7 @@ def ai_generate_screen(page):
     ], spacing=14, scroll=ft.ScrollMode.AUTO, horizontal_alignment=ft.CrossAxisAlignment.STRETCH),
         padding=24, expand=5)
 
-    # ---------- right panel: generated questions + buttons ----------
+    # ---------- right panel: generated questions + button ----------
     empty = ft.Column([ft.Icon(ft.Icons.QUIZ, size=48, color=GREY),
                        ft.Text("Your questions will appear here.", color=GREY)],
                       horizontal_alignment=ft.CrossAxisAlignment.CENTER, spacing=8)
@@ -113,8 +118,21 @@ def ai_generate_screen(page):
                               horizontal_alignment=ft.CrossAxisAlignment.CENTER, controls=[empty])
     count_text = ft.Text("", color=GREY)
     hint = ft.Text("", color=ft.Colors.ERROR)
+    spinner = ft.ProgressRing(width=18, height=18, visible=False)
+    generate_button = ft.FilledButton("Generate questions", icon=ft.Icons.AUTO_AWESOME)
 
-    def generate():
+    def show_questions(items, note):  # fill the right panel with the new questions
+        question_list.alignment = ft.MainAxisAlignment.START
+        question_list.horizontal_alignment = ft.CrossAxisAlignment.STRETCH
+        if items:
+            question_list.controls = [
+                ft.Text(note, color=GREY, size=12),
+                *[question_card(q, number=n, actions=False) for n, q in enumerate(items, 1)]]
+        else:
+            question_list.controls = [ft.Text(note, color=GREY)]
+        count_text.value = f"{len(items)} questions" if items else ""
+
+    async def generate():
         method = chosen["method"]
         problem = {"topic": "" if prompt.value.strip() else "Describe what you want first.",
                    "text": "" if notes.value.strip() else "Paste your notes first.",
@@ -124,27 +142,55 @@ def ai_generate_screen(page):
             hint.value = problem
             page.update()
             return
-        hint.value = ""
-        total = int(count.value)
-        topic = subject.value.strip() or "your topic"
-        mark = int(marks.value) if marks.value.strip().isdigit() else 1
-        question_list.alignment = ft.MainAxisAlignment.START
-        question_list.horizontal_alignment = ft.CrossAxisAlignment.STRETCH
-        question_list.controls = [
-            ft.Text("Preview only. The real questions will come from the server.", color=GREY, size=12),
-            *[question_card(sample_question(n, qtype.value, difficulty.value, topic, mark, int(option_count.value)), n)
-              for n in range(1, total + 1)]]
-        count_text.value = f"{total} questions"
+        if method == "file":
+            hint.value = ""
+            say("error", "File upload is not connected yet. Use Topic, Text or Existing for now.")
+            return
+        hint.value, message.visible = "", False
+        generate_button.disabled, spinner.visible = True, True
+        count_text.value = "Generating..."
         page.update()
 
+        def progress(state):  # shown while we wait for the job
+            count_text.value = f"Generating... ({state})" if state else "Generating..."
+            page.update()
+
+        problem, new_questions = None, []
+        try:
+            job = await generation_service.generate(
+                method,
+                topic=subject.value.strip() or (prompt.value.strip()[:100] if method == "topic" else ""),
+                text=notes.value.strip() if method == "text" else existing.value.strip() if method == "existing" else "",
+                instructions=prompt.value.strip() if method == "topic" else (
+                    "Write new variations of these existing questions." if method == "existing" else ""),
+                count=int(count.value), qtype=qtype.value, difficulty=difficulty.value, level=level.value,
+                marks=int(marks.value) if marks.value.strip().isdigit() else 1, language=language.value,
+                options=int(option_count.value))
+            job = await generation_service.wait_for_job(job, on_status=progress)
+            everything = await question_service.list_questions()  # the new ones are saved in the bank
+            new_questions = [q for q in everything if q["job_id"] == job["id"]]
+        except ApiError as error:
+            problem = str(error)
+
+        generate_button.disabled, spinner.visible = False, False
+        if problem:
+            count_text.value = ""
+            say("error", problem)
+            return
+        show_questions(new_questions,
+                       "Saved to your question bank as drafts. Review them there before using them in an exam."
+                       if new_questions else
+                       "The job finished, but no questions were found for it. Check your question bank.")
+        page.update()
+
+    generate_button.on_click = generate
+
     questions = card(ft.Column([
-        ft.Row([ft.Text("Generated questions", size=20, weight=ft.FontWeight.BOLD), count_text],
-               alignment=ft.MainAxisAlignment.SPACE_BETWEEN),
+        ft.Row([ft.Text("Generated questions", size=20, weight=ft.FontWeight.BOLD), ft.Container(expand=True),
+                spinner, count_text]),
+        message,
         question_list,
-        ft.Row([hint,
-                ft.OutlinedButton("Save to question bank", icon=ft.Icons.SAVE),
-                ft.FilledButton("Generate questions", icon=ft.Icons.AUTO_AWESOME, on_click=generate)],
-               alignment=ft.MainAxisAlignment.END),
+        ft.Row([hint, generate_button], alignment=ft.MainAxisAlignment.END),
     ], spacing=12, expand=True), padding=24, expand=6)
 
     return ft.Row([settings, questions], spacing=16, expand=True,
