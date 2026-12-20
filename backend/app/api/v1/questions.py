@@ -16,6 +16,8 @@ from backend.app.models.user_role import UserRole
 
 # Import response and request schemas.
 from backend.app.schemas.question import (
+    BulkQuestionDeleteRead,
+    BulkQuestionDeleteRequest,
     QuestionCreate,
     QuestionRead,
     QuestionUpdate,
@@ -23,6 +25,11 @@ from backend.app.schemas.question import (
 
 # Import question-bank operations.
 from backend.app.services.question_bank_service import (
+    QuestionInUseError,
+    QuestionStateError,
+    approve_question,
+    archive_question,
+    bulk_delete_questions,
     create_manual_question,
     delete_question,
     get_owned_question,
@@ -153,3 +160,92 @@ def remove_question(
             status_code=status.HTTP_409_CONFLICT,
             detail="This question is assigned to an exam and cannot be deleted.",
         ) from error
+
+
+# Approve a complete draft question for use in exams.
+@router.patch("/{question_id}/approve", response_model=QuestionRead)
+def approve_draft_question(
+    question_id: UUID,
+    current_user: User = Depends(require_teacher),
+    session: Session = Depends(get_session),
+) -> QuestionRead:
+    question = get_owned_question(session, question_id, current_user.id)
+    if question is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Question not found.",
+        )
+    try:
+        question = approve_question(session, question)
+    except QuestionStateError as error:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=str(error),
+        ) from error
+    except ValueError as error:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=str(error),
+        ) from error
+    return build_question_read(session, question)
+
+
+# Archive a question while retaining its history and exam references.
+@router.patch("/{question_id}/archive", response_model=QuestionRead)
+def archive_teacher_question(
+    question_id: UUID,
+    current_user: User = Depends(require_teacher),
+    session: Session = Depends(get_session),
+) -> QuestionRead:
+    question = get_owned_question(session, question_id, current_user.id)
+    if question is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Question not found.",
+        )
+    try:
+        question = archive_question(session, question)
+    except QuestionStateError as error:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=str(error),
+        ) from error
+    return build_question_read(session, question)
+
+
+# Delete a selected set atomically, unless any question belongs to an exam.
+@router.post(
+    "/bulk-delete",
+    response_model=BulkQuestionDeleteRead,
+)
+def remove_questions(
+    data: BulkQuestionDeleteRequest,
+    current_user: User = Depends(require_teacher),
+    session: Session = Depends(get_session),
+) -> BulkQuestionDeleteRead:
+    try:
+        deleted_ids = bulk_delete_questions(
+            session,
+            current_user.id,
+            data,
+        )
+    except LookupError as error:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=str(error),
+        ) from error
+    except QuestionInUseError as error:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=str(error),
+        ) from error
+    except IntegrityError as error:
+        session.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="One or more selected questions are assigned to an exam.",
+        ) from error
+    return BulkQuestionDeleteRead(
+        deleted_count=len(deleted_ids),
+        deleted_ids=deleted_ids,
+    )

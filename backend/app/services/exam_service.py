@@ -3,7 +3,7 @@ from datetime import UTC, datetime
 from uuid import UUID
 
 # Import SQL aggregation, filters, updates, and sessions.
-from sqlalchemy import func, or_, update
+from sqlalchemy import delete, func, or_, update
 from sqlmodel import Session, select
 
 # Import exam, course, and question models.
@@ -15,7 +15,10 @@ from backend.app.models.question import Question
 # Import exam request schemas.
 from backend.app.schemas.exam import (
     ExamCreate,
+    ExamDuplicateRequest,
+    ExamQuestionAdd,
     ExamQuestionCreate,
+    ExamQuestionUpdate,
     ExamUpdate,
     PublishExamRequest,
 )
@@ -24,6 +27,13 @@ from backend.app.schemas.exam import (
 # Raise a conflict when an operation is not allowed in the current state.
 class ExamStateError(RuntimeError):
     pass
+
+
+# Treat naive database datetimes as UTC and normalize aware values.
+def _as_utc(value: datetime) -> datetime:
+    if value.tzinfo is None:
+        return value.replace(tzinfo=UTC)
+    return value.astimezone(UTC)
 
 
 # Ensure the teacher owns the course and it is active.
@@ -99,6 +109,8 @@ def create_exam(
         duration_minutes=data.duration_minutes,
         instructions=data.instructions,
         status="draft",
+        starts_at=data.starts_at.astimezone(UTC) if data.starts_at else None,
+        ends_at=data.ends_at.astimezone(UTC) if data.ends_at else None,
     )
     session.add(exam)
     session.flush()
@@ -146,7 +158,19 @@ def update_exam(
         raise ExamStateError("Only draft exams can be edited.")
 
     changes = data.model_dump(exclude_unset=True, exclude={"questions"})
+    starts_at = changes.get("starts_at", exam.starts_at)
+    ends_at = changes.get("ends_at", exam.ends_at)
+    starts_at_utc = _as_utc(starts_at) if starts_at is not None else None
+    ends_at_utc = _as_utc(ends_at) if ends_at is not None else None
+    if (
+        starts_at_utc is not None
+        and ends_at_utc is not None
+        and ends_at_utc <= starts_at_utc
+    ):
+        raise ValueError("ends_at must be later than starts_at.")
     for field_name, value in changes.items():
+        if field_name in {"starts_at", "ends_at"} and value is not None:
+            value = _as_utc(value)
         setattr(exam, field_name, value)
     exam.updated_at = datetime.now(UTC)
 
@@ -179,8 +203,18 @@ def publish_exam(
         raise ValueError("Add at least one question before publishing an exam.")
 
     now = datetime.now(UTC)
-    starts_at = data.starts_at.astimezone(UTC) if data.starts_at else now
-    ends_at = data.ends_at.astimezone(UTC) if data.ends_at else None
+    starts_at_value = (
+        data.starts_at
+        if "starts_at" in data.model_fields_set
+        else exam.starts_at
+    )
+    ends_at_value = (
+        data.ends_at
+        if "ends_at" in data.model_fields_set
+        else exam.ends_at
+    )
+    starts_at = _as_utc(starts_at_value) if starts_at_value else now
+    ends_at = _as_utc(ends_at_value) if ends_at_value else None
     if ends_at is not None and ends_at <= starts_at:
         raise ValueError("ends_at must be later than starts_at.")
     if ends_at is not None and ends_at <= now:
@@ -195,6 +229,177 @@ def publish_exam(
     session.commit()
     session.refresh(exam)
     return exam
+
+
+# Shift positions through a temporary range before assigning contiguous values.
+def _reposition_exam_questions(
+    session: Session,
+    ordered_items: list[ExamQuestion],
+) -> None:
+    offset = len(ordered_items) + 1
+    for item in ordered_items:
+        item.position += offset
+    session.flush()
+    for position, item in enumerate(ordered_items, start=1):
+        item.position = position
+    session.flush()
+
+
+# Require a draft before changing its question assignment.
+def _require_draft(exam: Exam) -> None:
+    if exam.status != "draft":
+        raise ExamStateError("Only draft exams can be edited.")
+
+
+# Add one teacher-owned question at the requested position in a draft.
+def add_exam_question(
+    session: Session,
+    exam: Exam,
+    data: ExamQuestionAdd,
+) -> Exam:
+    _require_draft(exam)
+    question = session.exec(
+        select(Question).where(
+            Question.id == data.question_id,
+            Question.created_by == exam.teacher_id,
+        )
+    ).first()
+    if question is None:
+        raise ValueError("Question not found.")
+
+    items = session.exec(
+        select(ExamQuestion)
+        .where(ExamQuestion.exam_id == exam.id)
+        .order_by(ExamQuestion.position)
+    ).all()
+    if any(item.question_id == data.question_id for item in items):
+        raise ValueError("This question is already assigned to the exam.")
+    if len(items) >= 200:
+        raise ValueError("An exam cannot contain more than 200 questions.")
+
+    position = data.position if data.position is not None else len(items) + 1
+    if position > len(items) + 1:
+        raise ValueError("Question position must be within the current question list.")
+
+    new_item = ExamQuestion(
+        exam_id=exam.id,
+        question_id=question.id,
+        position=len(items) + 1,
+        marks=data.marks if data.marks is not None else question.marks,
+    )
+    session.add(new_item)
+    session.flush()
+    items.insert(position - 1, new_item)
+    _reposition_exam_questions(session, items)
+    session.commit()
+    session.refresh(exam)
+    return exam
+
+
+# Change marks or ordering for one question in a draft exam.
+def update_exam_question(
+    session: Session,
+    exam: Exam,
+    question_id: UUID,
+    data: ExamQuestionUpdate,
+) -> Exam:
+    _require_draft(exam)
+    items = session.exec(
+        select(ExamQuestion)
+        .where(ExamQuestion.exam_id == exam.id)
+        .order_by(ExamQuestion.position)
+    ).all()
+    target = next(
+        (item for item in items if item.question_id == question_id),
+        None,
+    )
+    if target is None:
+        raise LookupError("Question is not assigned to this exam.")
+    changes = data.model_dump(exclude_unset=True)
+    position = changes.pop("position", target.position)
+    if position < 1 or position > len(items):
+        raise ValueError("Question position must be within the current question list.")
+    for field_name, value in changes.items():
+        setattr(target, field_name, value)
+    if position != target.position:
+        items.remove(target)
+        items.insert(position - 1, target)
+        _reposition_exam_questions(session, items)
+    session.add(target)
+    session.commit()
+    session.refresh(exam)
+    return exam
+
+
+# Remove one question from a draft and keep positions contiguous.
+def remove_exam_question(
+    session: Session,
+    exam: Exam,
+    question_id: UUID,
+) -> Exam:
+    _require_draft(exam)
+    target = session.get(ExamQuestion, (exam.id, question_id))
+    if target is None:
+        raise LookupError("Question is not assigned to this exam.")
+    session.delete(target)
+    session.flush()
+    items = session.exec(
+        select(ExamQuestion)
+        .where(ExamQuestion.exam_id == exam.id)
+        .order_by(ExamQuestion.position)
+    ).all()
+    _reposition_exam_questions(session, list(items))
+    session.commit()
+    session.refresh(exam)
+    return exam
+
+
+# Make a draft copy of an exam and its ordered question assignments.
+def duplicate_exam(
+    session: Session,
+    source_exam: Exam,
+    data: ExamDuplicateRequest,
+) -> Exam:
+    _require_active_course(session, source_exam.course_id, source_exam.teacher_id)
+    title = data.title or f"{source_exam.title} (Copy)"[:200]
+    duplicate = Exam(
+        teacher_id=source_exam.teacher_id,
+        course_id=source_exam.course_id,
+        title=title,
+        description=source_exam.description,
+        duration_minutes=source_exam.duration_minutes,
+        instructions=source_exam.instructions,
+        status="draft",
+    )
+    session.add(duplicate)
+    session.flush()
+    source_items = session.exec(
+        select(ExamQuestion)
+        .where(ExamQuestion.exam_id == source_exam.id)
+        .order_by(ExamQuestion.position)
+    ).all()
+    for item in source_items:
+        session.add(
+            ExamQuestion(
+                exam_id=duplicate.id,
+                question_id=item.question_id,
+                position=item.position,
+                marks=item.marks,
+            )
+        )
+    session.commit()
+    session.refresh(duplicate)
+    return duplicate
+
+
+# Delete a draft exam and its question links without deleting bank questions.
+def delete_draft_exam(session: Session, exam: Exam) -> None:
+    _require_draft(exam)
+    session.exec(
+        delete(ExamQuestion).where(ExamQuestion.exam_id == exam.id)
+    )
+    session.delete(exam)
+    session.commit()
 
 
 # Lazily move scheduled and expired exams through their timed states.

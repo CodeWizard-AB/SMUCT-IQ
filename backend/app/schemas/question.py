@@ -126,6 +126,23 @@ class QuestionUpdate(BaseModel):
     correct_answer: str | None = None
 
 
+# Select a bounded set of questions for an atomic bulk deletion.
+class BulkQuestionDeleteRequest(BaseModel):
+    question_ids: list[UUID] = Field(min_length=1, max_length=100)
+
+    @model_validator(mode="after")
+    def require_unique_question_ids(self):
+        if len(self.question_ids) != len(set(self.question_ids)):
+            raise ValueError("Question IDs must not contain duplicates.")
+        return self
+
+
+# Return the question IDs removed by a bulk-delete operation.
+class BulkQuestionDeleteRead(BaseModel):
+    deleted_count: int
+    deleted_ids: list[UUID]
+
+
 # Describe one option in API responses.
 class QuestionOptionRead(BaseModel):
 

@@ -22,6 +22,12 @@ class Exam(TimestampMixin, table=True):
     description: str | None = Field(default=None, sa_type=Text)
     duration_minutes: int = Field(ge=1, le=600)
     instructions: str | None = Field(default=None, sa_type=Text)
+    pass_mark: int | None = Field(default=None, ge=0)
+    max_attempts: int | None = Field(default=1, ge=1, le=50)
+    result_release_policy: str = Field(default="after_close", max_length=20)
+    show_correct_answers_after_release: bool = Field(default=False)
+    shuffle_questions: bool = Field(default=False)
+    shuffle_options: bool = Field(default=False)
 
     status: str = Field(default="draft", max_length=20, index=True)
     starts_at: datetime | None = Field(

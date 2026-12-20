@@ -1,15 +1,35 @@
 # Import UUID values for question and owner identifiers.
 from uuid import UUID
 
+# Import deletion statements for atomic removal of selected records.
+from sqlalchemy import delete
+
 # Import SQLModel session and query tools.
 from sqlmodel import Session, select
 
 # Import database models.
+from backend.app.models.exam_question import ExamQuestion
 from backend.app.models.question import Question
 from backend.app.models.question_option import QuestionOption
 
 # Import Pydantic request schemas.
-from backend.app.schemas.question import QuestionCreate, QuestionUpdate
+from backend.app.schemas.question import (
+    BulkQuestionDeleteRequest,
+    QuestionCreate,
+    QuestionUpdate,
+)
+
+
+# Raise a conflict when a question cannot make the requested state transition.
+class QuestionStateError(RuntimeError):
+    pass
+
+
+# Raise a conflict when an exam still references a selected question.
+class QuestionInUseError(RuntimeError):
+    def __init__(self, question_ids: list[UUID]) -> None:
+        self.question_ids = question_ids
+        super().__init__("Questions assigned to exams cannot be deleted.")
 
 
 # Create a manual question and its answer options.
@@ -145,6 +165,106 @@ def update_question(
     session.commit()
     session.refresh(question)
     return question
+
+
+# Validate persisted question content before approving a draft.
+def _validate_question_for_approval(
+    session: Session,
+    question: Question,
+) -> None:
+    options = get_question_options(session, question.id)
+    if question.question_type == "mcq":
+        if not 2 <= len(options) <= 10:
+            raise ValueError("An MCQ must contain between 2 and 10 options.")
+        if sum(option.is_correct for option in options) != 1:
+            raise ValueError("An MCQ must contain exactly one correct option.")
+    elif question.question_type == "true_false":
+        if len(options) != 2:
+            raise ValueError("A true/false question must contain exactly two options.")
+        if sum(option.is_correct for option in options) != 1:
+            raise ValueError("A true/false question must contain exactly one correct option.")
+        if {option.option_text.strip().lower() for option in options} != {
+            "true",
+            "false",
+        }:
+            raise ValueError("True/false options must be 'True' and 'False'.")
+    elif question.question_type == "short_answer":
+        if not question.correct_answer or not question.correct_answer.strip():
+            raise ValueError("A short-answer question requires a correct answer.")
+        if options:
+            raise ValueError("A short-answer question cannot contain options.")
+    else:
+        raise ValueError("This question type cannot be approved.")
+
+
+# Approve a complete draft question for use in exams.
+def approve_question(
+    session: Session,
+    question: Question,
+) -> Question:
+    if question.status != "draft":
+        raise QuestionStateError("Only draft questions can be approved.")
+    _validate_question_for_approval(session, question)
+    question.status = "published"
+    session.add(question)
+    session.commit()
+    session.refresh(question)
+    return question
+
+
+# Archive a question without deleting it or its exam references.
+def archive_question(
+    session: Session,
+    question: Question,
+) -> Question:
+    if question.status == "archived":
+        raise QuestionStateError("Question is already archived.")
+    question.status = "archived"
+    session.add(question)
+    session.commit()
+    session.refresh(question)
+    return question
+
+
+# Delete a selected set only when all questions belong to the teacher and are unused.
+def bulk_delete_questions(
+    session: Session,
+    teacher_id: UUID,
+    data: BulkQuestionDeleteRequest,
+) -> list[UUID]:
+    question_ids = data.question_ids
+    questions = session.exec(
+        select(Question).where(
+            Question.id.in_(question_ids),
+            Question.created_by == teacher_id,
+        )
+    ).all()
+    if len(questions) != len(question_ids):
+        raise LookupError("One or more selected questions were not found.")
+
+    referenced_ids = list(
+        session.exec(
+            select(ExamQuestion.question_id).where(
+                ExamQuestion.question_id.in_(question_ids)
+            )
+        ).all()
+    )
+    if referenced_ids:
+        raise QuestionInUseError(referenced_ids)
+
+    session.exec(
+        delete(QuestionOption).where(
+            QuestionOption.question_id.in_(question_ids)
+        )
+    )
+    session.exec(
+        delete(Question).where(
+            Question.id.in_(question_ids),
+            Question.created_by == teacher_id,
+        )
+    )
+    session.commit()
+    return question_ids
 
 
 # Permanently delete a question and let PostgreSQL cascade to its options.
