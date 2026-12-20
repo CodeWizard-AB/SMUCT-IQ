@@ -39,13 +39,32 @@ def profile_screen(page, go, user):  # real data from GET /me
                         ft.Container(height=6), all_button], spacing=12))], spacing=16)
 
 
-def dashboard_layout(page, go, user, menu):
-    """menu is a list of (label, icon, screen). A screen is a function that returns a control."""
+def dashboard_layout(page, go, user, menu, nav=None):
+    """menu is a list of (label, icon, screen). A screen is a function that returns a control.
+
+    nav (optional) is an empty dict that we fill in so a screen can open another screen:
+        nav["open"](control)      show this control on the right-hand side
+        nav["on_leave"](function) run this function when the user leaves the current screen"""
     content = ft.Container(expand=True, padding=24)
     buttons = []
+    leave_callbacks = []
+
+    def replace(control):  # put a new screen on the right (after telling the old one it is leaving)
+        for callback in leave_callbacks:
+            callback()
+        leave_callbacks.clear()
+        content.content = control
+
+    def open_screen(control):
+        replace(control)
+        page.update()
+
+    if nav is not None:
+        nav["open"] = open_screen
+        nav["on_leave"] = leave_callbacks.append
 
     def show(index):  # swap the right-hand side and highlight the chosen menu item
-        content.content = menu[index][2]()
+        replace(menu[index][2]())
         for i, button in enumerate(buttons):
             button.bgcolor = ft.Colors.TEAL_100 if i == index else None
             button.content.controls[1].color = ft.Colors.BLACK if i == index else None
