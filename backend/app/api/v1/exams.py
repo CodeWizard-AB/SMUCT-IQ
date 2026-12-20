@@ -3,7 +3,7 @@ from typing import Literal
 from uuid import UUID
 
 # Import FastAPI endpoint and dependency tools.
-from fastapi import APIRouter, Body, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Body, Depends, HTTPException, Query, Response, status
 
 # Import database sessions and integrity errors.
 from sqlalchemy.exc import IntegrityError
@@ -22,8 +22,12 @@ from backend.app.models.user_role import UserRole
 # Import exam request and response schemas.
 from backend.app.schemas.exam import (
     ExamCreate,
+    ExamDuplicateRequest,
     ExamListRead,
+    ExamQuestionAdd,
+    ExamQuestionOptionRead,
     ExamQuestionRead,
+    ExamQuestionUpdate,
     ExamRead,
     ExamUpdate,
     PublishExamRequest,
@@ -32,16 +36,22 @@ from backend.app.schemas.exam import (
 # Import exam business operations.
 from backend.app.services.exam_service import (
     ExamStateError,
+    add_exam_question,
     archive_exam,
     close_exam,
     create_exam,
+    delete_draft_exam,
+    duplicate_exam,
     get_exam_questions,
     get_teacher_exam,
     list_teacher_exams,
     publish_exam,
+    remove_exam_question,
     synchronize_exam_lifecycle,
     update_exam,
+    update_exam_question,
 )
+from backend.app.services.question_bank_service import get_question_options
 
 # Group exam creation and publication endpoints.
 router = APIRouter(prefix="/exams", tags=["Exams"])
@@ -77,6 +87,17 @@ def build_exam_read(session: Session, exam: Exam) -> ExamRead:
             question_type=question.question_type,
             position=link.position,
             marks=link.marks,
+            explanation=question.explanation,
+            correct_answer=question.correct_answer,
+            options=[
+                ExamQuestionOptionRead(
+                    id=option.id,
+                    position=option.position,
+                    option_text=option.option_text,
+                    is_correct=option.is_correct,
+                )
+                for option in get_question_options(session, question.id)
+            ],
         )
         for link, question in question_rows
     ]
@@ -290,3 +311,175 @@ def archive_teacher_exam(
             status_code=status.HTTP_409_CONFLICT,
             detail=str(error),
         ) from error
+
+
+# Add a teacher-owned question to a draft exam at the requested position.
+@router.post(
+    "/{exam_id}/questions",
+    response_model=ExamRead,
+    status_code=status.HTTP_201_CREATED,
+)
+def add_question_to_exam(
+    exam_id: UUID,
+    data: ExamQuestionAdd,
+    current_user: User = Depends(require_teacher),
+    session: Session = Depends(get_session),
+) -> ExamRead:
+    exam = get_teacher_exam(session, exam_id, current_user.id)
+    if exam is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Exam not found.",
+        )
+    try:
+        exam = add_exam_question(session, exam, data)
+    except ExamStateError as error:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=str(error),
+        ) from error
+    except ValueError as error:
+        session.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=str(error),
+        ) from error
+    except IntegrityError as error:
+        session.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="The question could not be added because of a data conflict.",
+        ) from error
+    return build_exam_read(session, exam)
+
+
+# Change marks or position for a question assigned to a draft exam.
+@router.patch(
+    "/{exam_id}/questions/{question_id}",
+    response_model=ExamRead,
+)
+def patch_exam_question(
+    exam_id: UUID,
+    question_id: UUID,
+    data: ExamQuestionUpdate,
+    current_user: User = Depends(require_teacher),
+    session: Session = Depends(get_session),
+) -> ExamRead:
+    exam = get_teacher_exam(session, exam_id, current_user.id)
+    if exam is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Exam not found.",
+        )
+    try:
+        exam = update_exam_question(session, exam, question_id, data)
+    except LookupError as error:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=str(error),
+        ) from error
+    except ExamStateError as error:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=str(error),
+        ) from error
+    except ValueError as error:
+        session.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=str(error),
+        ) from error
+    return build_exam_read(session, exam)
+
+
+# Remove a question from a draft exam.
+@router.delete(
+    "/{exam_id}/questions/{question_id}",
+    response_model=ExamRead,
+)
+def delete_exam_question(
+    exam_id: UUID,
+    question_id: UUID,
+    current_user: User = Depends(require_teacher),
+    session: Session = Depends(get_session),
+) -> ExamRead:
+    exam = get_teacher_exam(session, exam_id, current_user.id)
+    if exam is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Exam not found.",
+        )
+    try:
+        exam = remove_exam_question(session, exam, question_id)
+    except LookupError as error:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=str(error),
+        ) from error
+    except ExamStateError as error:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=str(error),
+        ) from error
+    return build_exam_read(session, exam)
+
+
+# Duplicate a teacher-owned exam into a new unscheduled draft.
+@router.post(
+    "/{exam_id}/duplicate",
+    response_model=ExamRead,
+    status_code=status.HTTP_201_CREATED,
+)
+def duplicate_teacher_exam(
+    exam_id: UUID,
+    data: ExamDuplicateRequest = Body(default=ExamDuplicateRequest()),
+    current_user: User = Depends(require_teacher),
+    session: Session = Depends(get_session),
+) -> ExamRead:
+    source_exam = get_teacher_exam(session, exam_id, current_user.id)
+    if source_exam is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Exam not found.",
+        )
+    try:
+        duplicate = duplicate_exam(session, source_exam, data)
+    except ValueError as error:
+        session.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=str(error),
+        ) from error
+    except IntegrityError as error:
+        session.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="The exam could not be duplicated because of a data conflict.",
+        ) from error
+    return build_exam_read(session, duplicate)
+
+
+# Delete a draft exam without deleting its question-bank records.
+@router.delete(
+    "/{exam_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+)
+def delete_teacher_exam(
+    exam_id: UUID,
+    current_user: User = Depends(require_teacher),
+    session: Session = Depends(get_session),
+) -> Response:
+    exam = get_teacher_exam(session, exam_id, current_user.id)
+    if exam is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Exam not found.",
+        )
+    try:
+        delete_draft_exam(session, exam)
+    except ExamStateError as error:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=str(error),
+        ) from error
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
