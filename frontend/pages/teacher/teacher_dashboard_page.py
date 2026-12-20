@@ -1,17 +1,27 @@
 # teacher_dashboard_page.py: what a TEACHER sees after logging in.
+# Each menu item opens one screen (see the other files in this folder).
 
 import flet as ft
 
-from frontend.components.dashboard import coming_soon, dashboard_layout, profile_screen
-from frontend.components.quiz_workspace import quiz_workspace
+from frontend.components.dashboard import dashboard_layout, profile_screen
+from frontend.pages.teacher.ai_generate_screen import ai_generate_screen
+from frontend.pages.teacher.courses_screen import courses_screen
+from frontend.pages.teacher.create_question_screen import create_question_screen
+from frontend.pages.teacher.exams_screen import create_exam_screen, exams_screen
+from frontend.pages.teacher.overview_screen import overview_screen
+from frontend.pages.teacher.question_bank_screen import question_bank_screen
 from frontend.services import session
 
 
 def teacher_dashboard_page(page, go):
     user = session.user
     return dashboard_layout(page, go, user, [
-        ("Generate quiz", ft.Icons.AUTO_AWESOME, lambda: quiz_workspace(page)),
-        ("My quizzes", ft.Icons.QUIZ, lambda: coming_soon("My quizzes")),
-        ("Student results", ft.Icons.BAR_CHART, lambda: coming_soon("Student results")),
+        ("Overview", ft.Icons.DASHBOARD, overview_screen),
+        ("Courses", ft.Icons.SCHOOL, courses_screen),
+        ("Question bank", ft.Icons.LIBRARY_BOOKS, question_bank_screen),
+        ("Create question", ft.Icons.EDIT_NOTE, create_question_screen),
+        ("AI generate", ft.Icons.AUTO_AWESOME, lambda: ai_generate_screen(page)),
+        ("Create exam", ft.Icons.ADD_CIRCLE, create_exam_screen),
+        ("Exams", ft.Icons.ASSIGNMENT, exams_screen),
         ("Profile", ft.Icons.PERSON, lambda: profile_screen(page, go, user)),
     ])
