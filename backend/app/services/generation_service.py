@@ -19,6 +19,13 @@ from backend.app.schemas.generation import GenerationJobFileCreate
 from backend.app.services.question_service import save_generated_questions
 
 
+# Replace NUL bytes before storing or passing user-provided text downstream.
+def _sanitize_text(value: str | None) -> str | None:
+    if value is None:
+        return None
+    return value.replace("\x00", " ")
+
+
 # Coordinate the complete AI question generation workflow.
 def generate_questions_for_job(
     session: Session,
@@ -41,6 +48,14 @@ def generate_questions_for_job(
     teacher_instructions: str | None = None,
     uploaded_files: list[GenerationJobFileCreate] | None = None,
 ) -> GenerationJob:
+    topic = _sanitize_text(topic)
+    source_text = _sanitize_text(source_text)
+    teacher_instructions = _sanitize_text(teacher_instructions)
+    existing_questions = _sanitize_text(existing_questions)
+    source_filename = _sanitize_text(source_filename)
+    source_mime_type = _sanitize_text(source_mime_type)
+    educational_level = _sanitize_text(educational_level)
+    language = _sanitize_text(language) or "English"
 
     # Create a new generation job.
     job = GenerationJob(
@@ -79,7 +94,7 @@ def generate_questions_for_job(
                 generation_job_id=job_id,
                 imagekit_file_id=uploaded_file.imagekit_file_id,
                 url=uploaded_file.url,
-                filename=uploaded_file.filename,
+                filename=_sanitize_text(uploaded_file.filename) or "upload",
                 mime_type=uploaded_file.mime_type,
                 size_bytes=uploaded_file.size_bytes,
             )
@@ -149,7 +164,7 @@ def generate_questions_for_job(
             failed_job.status = "failed"
 
             # Store the error message for debugging.
-            failed_job.error_message = str(error)[:5000]
+            failed_job.error_message = str(error).replace("\x00", " ")[:5000]
 
             # Record when the failure occurred.
             failed_job.completed_at = datetime.now(UTC)

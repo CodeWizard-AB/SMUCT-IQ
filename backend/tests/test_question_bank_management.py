@@ -7,6 +7,8 @@ from pydantic import ValidationError
 from sqlalchemy.pool import StaticPool
 from sqlmodel import Session, create_engine, select
 
+from backend.app.api.v1.questions import build_question_read
+
 # Import the question, exam-reference, and owner models.
 from backend.app.models import (
     Course,
@@ -23,6 +25,7 @@ from backend.app.schemas.question import (
     BulkQuestionDeleteRequest,
     QuestionCreate,
     QuestionOptionCreate,
+    QuestionOptionRead,
 )
 from backend.app.services.question_bank_service import (
     QuestionInUseError,
@@ -81,6 +84,13 @@ def test_approve_and_archive_question():
                 ],
             ),
         )
+        response = build_question_read(session, question)
+        assert all(
+            isinstance(option, QuestionOptionRead)
+            for option in response.options
+        )
+        response.model_dump_json()
+
         approved = approve_question(session, question)
         assert approved.status == "published"
         with pytest.raises(QuestionStateError):

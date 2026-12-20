@@ -19,6 +19,7 @@ from backend.app.schemas.question import (
     BulkQuestionDeleteRead,
     BulkQuestionDeleteRequest,
     QuestionCreate,
+    QuestionOptionRead,
     QuestionRead,
     QuestionUpdate,
 )
@@ -61,12 +62,7 @@ def require_teacher(
 def build_question_read(session: Session, question) -> QuestionRead:
     response = QuestionRead.model_validate(question)
     response.options = [
-        {
-            "id": option.id,
-            "position": option.position,
-            "option_text": option.option_text,
-            "is_correct": option.is_correct,
-        }
+        QuestionOptionRead.model_validate(option)
         for option in get_question_options(session, question.id)
     ]
     return response
