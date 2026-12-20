@@ -8,8 +8,9 @@ import flet as ft
 from frontend.components.dashboard import dashboard_layout, profile_screen
 from frontend.pages.student.exams_screen import exams_screen, instructions_screen
 from frontend.pages.student.overview_screen import overview_screen
+from frontend.pages.student.performance_screen import performance_screen
 from frontend.pages.student.quiz_screen import quiz_screen, starting_screen
-from frontend.pages.student.results_screen import attempt_result_screen, history_screen, results_screen
+from frontend.pages.student.results_screen import attempt_result_screen, history_screen
 from frontend.services import session
 
 
@@ -34,15 +35,16 @@ def student_dashboard_page(page, go):
                                           lambda: nav["open"](show_exams()), notice))
 
     def show_history():
-        return history_screen(view_old_attempt)
+        return history_screen(page, view_old_attempt)
 
-    def view_old_attempt(exam, answers):  # the history is still sample data
-        nav["open"](results_screen(page, exam, answers, lambda: nav["open"](show_history()),
-                                   back_label="Back to history"))
+    def view_old_attempt(attempt_id, exam_title):  # opens the real result of an old attempt
+        nav["open"](attempt_result_screen(page, attempt_id, exam_title, lambda: nav["open"](show_history()),
+                                          back_label="Back to history"))
 
     return dashboard_layout(page, go, user, [
         ("Dashboard", ft.Icons.DASHBOARD, lambda: overview_screen(page, open_instructions)),
         ("Available exams", ft.Icons.ASSIGNMENT, show_exams),
         ("Exam history", ft.Icons.HISTORY, show_history),
+        ("Performance", ft.Icons.TRENDING_UP, lambda: performance_screen(page)),
         ("Profile", ft.Icons.PERSON, lambda: profile_screen(page, go, user)),
     ], nav)

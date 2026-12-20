@@ -1,7 +1,8 @@
 # results_screen.py: marks, score and feedback for one attempt, and the exam history list.
 #
 # attempt_result_screen() is real: it loads GET /attempts/{id}/result.
-# results_screen() and history_screen() still use sample data (the history is connected in a later step).
+# history_screen() is real too: it loads GET /student/results.
+# results_screen() (sample data) is no longer used by the dashboard.
 
 import json
 
@@ -9,8 +10,8 @@ import flet as ft
 
 from frontend.components.ui import GREY, banner, card
 from frontend.components.widgets import chip, screen, table, title
-from frontend.pages.student.sample_data import HISTORY, mark
-from frontend.services import attempt_service
+from frontend.pages.student.sample_data import mark
+from frontend.services import attempt_service, result_service
 from frontend.services.api import ApiError
 
 ICONS = {"right": (ft.Icons.CHECK_CIRCLE, ft.Colors.GREEN), "wrong": (ft.Icons.CANCEL, ft.Colors.RED),
@@ -82,7 +83,51 @@ def attempt_result_screen(page, attempt_id, exam_title, on_back, notice=None, ba
                   ft.Row([ft.OutlinedButton(back_label, icon=ft.Icons.ARROW_BACK, on_click=lambda e: on_back())]))
 
 
-# ---------- still sample data: the history list and its result view ----------
+# ---------- the real exam history ----------
+def history_status(row):  # a small label that says where this result stands
+    if row.get("publication_status") not in (None, "published"):
+        return chip("Not published yet", ft.Colors.ORANGE)
+    if row.get("grading_status") in ("pending", "partially_graded", "in_progress"):
+        return chip("Being marked", ft.Colors.ORANGE)
+    if row.get("passed") is True:
+        return chip("Passed", ft.Colors.GREEN)
+    if row.get("passed") is False:
+        return chip("Not passed", ft.Colors.RED)
+    return chip(str(row.get("grading_status") or "Submitted").replace("_", " ").capitalize(), ft.Colors.GREY)
+
+
+def history_screen(page, on_view):
+    """on_view(attempt_id, exam_title) is called when the student presses View."""
+    from frontend.pages.student.performance_screen import percent_text, when  # small helpers shared with Performance
+    message, say = banner(page)
+    status = ft.Text("Loading your history...", color=GREY)
+    body = ft.Column(spacing=12)
+
+    async def load():
+        try:
+            rows = await result_service.list_results()
+        except ApiError as error:
+            status.value = ""
+            say("error", str(error))
+            return
+        if not rows:
+            status.value = "No finished exams yet. Your results will appear here after you submit an exam."
+            page.update()
+            return
+        status.value = f"{len(rows)} results"
+        body.controls = [table(["Exam", "Date", "Score", "Percent", "Status", ""], [
+            [r.get("exam_title", ""), when(r.get("submitted_at")),
+             f"{r.get('obtained_marks')} / {r.get('total_marks')}" if r.get("obtained_marks") is not None else "â€”",
+             percent_text(r.get("percentage")), history_status(r),
+             ft.TextButton("View", on_click=lambda e, r=r: on_view(r.get("attempt_id"), r.get("exam_title", "Exam")))]
+            for r in rows])]
+        page.update()
+
+    page.run_task(load)
+    return screen(title("Exam history", "Your previous attempts."), message, status, body)
+
+
+# ---------- old sample-data version (not used by the dashboard any more) ----------
 def feedback_card(number, q, given, result):  # one question with the student's answer and the right one
     icon, color = ICONS[result]
     got = q["marks"] if result == "right" else 0
@@ -116,13 +161,3 @@ def results_screen(page, exam, answers, on_back, notice=None, back_label="Back t
         ft.Text("Question by question", size=18, weight=ft.FontWeight.BOLD),
         *[feedback_card(i + 1, q, given, result) for i, (q, given, result) in enumerate(rows)],
         ft.Row([ft.OutlinedButton(back_label, icon=ft.Icons.ARROW_BACK, on_click=lambda e: on_back())]))
-
-
-def history_screen(on_view):
-    table_rows = []
-    for exam, date, answers in HISTORY:
-        score, pending, _ = mark(exam, answers)
-        table_rows.append([exam["title"], exam["course"], date, f"{score} / {exam['marks']}",
-                           ft.TextButton("View", on_click=lambda e, exam=exam, answers=answers: on_view(exam, answers))])
-    return screen(title("Exam history", "Your previous attempts."),
-                  table(["Exam", "Course", "Date", "Score", ""], table_rows))
