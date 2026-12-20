@@ -6,6 +6,9 @@ from backend.app.models.role import Role
 from backend.app.models.role_permission import RolePermission
 from backend.app.models.user import User
 from backend.app.models.user_role import UserRole
+from backend.app.models.question import Question
+from backend.app.models.question_option import QuestionOption
+from backend.app.models.generation_job import GenerationJob
 
 __all__ = [
     "EmailVerificationToken",
@@ -16,4 +19,7 @@ __all__ = [
     "RolePermission",
     "User",
     "UserRole",
+    "Question",
+    "QuestionOption",
+    "GenerationJob"
 ]
