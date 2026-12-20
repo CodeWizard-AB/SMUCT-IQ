@@ -1,0 +1,41 @@
+# course_service.py: the Courses endpoints.
+#   GET  /api/v1/courses  ->  {"items": [...], "total": N, "page": 1, "page_size": 20}
+#   POST /api/v1/courses  ->  creates a course for the logged-in teacher
+
+from frontend.services.api import request
+
+PREFIX = "/api/v1/courses"
+PAGE_SIZE = 100  # the most the server allows
+
+
+async def list_courses():
+    """All of the teacher's courses (the server sends them in pages)."""
+    items, page = [], 1
+    while True:
+        body = await request("GET", f"{PREFIX}?page={page}&page_size={PAGE_SIZE}", auth=True)
+        batch = body if isinstance(body, list) else (body.get("items") or [])
+        items += batch
+        total = body.get("total") if isinstance(body, dict) else None
+        if len(batch) < PAGE_SIZE or (total and len(items) >= total) or page >= 50:
+            break
+        page += 1
+    return [normalize(raw) for raw in items]
+
+
+async def create_course(code, name, description="", level="", year=""):
+    """Create a course. Raises ApiError (with a readable message) if the server says no."""
+    body = await request("POST", PREFIX, data={
+        "course_code": code, "name": name, "description": description,
+        "educational_level": level, "academic_year": year, "is_active": True}, auth=True)
+    return normalize(body)
+
+
+def normalize(raw):
+    """Turn one course from the server into the shape the screen uses."""
+    return {"id": raw.get("id"),
+            "code": raw.get("course_code") or "",
+            "name": raw.get("name") or "(no name)",
+            "description": raw.get("description") or "",
+            "level": raw.get("educational_level") or "",
+            "year": raw.get("academic_year") or "",
+            "active": raw.get("is_active", True)}

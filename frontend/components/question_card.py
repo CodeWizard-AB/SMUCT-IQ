@@ -13,7 +13,7 @@ def question_card(q, number=None, actions=True):
     """q is a dict: text, type, options, correct, explanation, difficulty, topic, marks."""
     heading = f"{number}. {q['text']}" if number else q["text"]
     rows = [ft.Row([chip(q["type"], ft.Colors.BLUE), chip(q["difficulty"], DIFFICULTY_COLORS[q["difficulty"]]),
-                    chip(q["topic"], ft.Colors.PURPLE), chip(f"{q['marks']} marks", ft.Colors.TEAL)],
+                    chip(q["topic"], ft.Colors.PURPLE), chip(f"{q['marks']} mark" + ("" if q["marks"] == 1 else "s"), ft.Colors.TEAL)],
                    spacing=6, wrap=True),
             ft.Text(heading, weight=ft.FontWeight.BOLD)]
 

@@ -17,11 +17,11 @@ def teacher_dashboard_page(page, go):
     user = session.user
     return dashboard_layout(page, go, user, [
         ("Overview", ft.Icons.DASHBOARD, overview_screen),
-        ("Courses", ft.Icons.SCHOOL, courses_screen),
-        ("Question bank", ft.Icons.LIBRARY_BOOKS, question_bank_screen),
+        ("Courses", ft.Icons.SCHOOL, lambda: courses_screen(page)),
+        ("Question bank", ft.Icons.LIBRARY_BOOKS, lambda: question_bank_screen(page)),
         ("Create question", ft.Icons.EDIT_NOTE, create_question_screen),
         ("AI generate", ft.Icons.AUTO_AWESOME, lambda: ai_generate_screen(page)),
-        ("Create exam", ft.Icons.ADD_CIRCLE, create_exam_screen),
+        ("Create exam", ft.Icons.ADD_CIRCLE, lambda: create_exam_screen(page)),
         ("Exams", ft.Icons.ASSIGNMENT, exams_screen),
         ("Profile", ft.Icons.PERSON, lambda: profile_screen(page, go, user)),
     ])

@@ -1,0 +1,66 @@
+# question_service.py: the Question Bank endpoints.   GET /api/v1/questions  ->  the teacher's questions.
+#
+# The field names in normalize() are our best guess. Compare them with the "Responses" example of
+# GET /questions on the /docs page. If a name differs, this is the only file to change.
+
+from frontend.services.api import request
+
+PREFIX = "/api/v1/questions"
+
+TYPES = {"mcq": "MCQ", "multiple_choice": "MCQ", "true_false": "True/False", "truefalse": "True/False",
+         "short_answer": "Short answer", "short": "Short answer"}
+
+
+PAGE_SIZE = 100  # the most the server allows
+
+async def list_questions():
+    """All of the teacher's questions (the server sends them in pages), ready for question_card()."""
+    items, page = [], 1
+    while True:
+        body = await request("GET", f"{PREFIX}?page={page}&page_size={PAGE_SIZE}", auth=True)
+        batch = body if isinstance(body, list) else (body.get("items") or body.get("questions") or body.get("data") or [])
+        items += batch
+        total = body.get("total") if isinstance(body, dict) else None
+        if len(batch) < PAGE_SIZE or (total and len(items) >= total) or page >= 50:
+            break
+        page += 1
+    return [normalize(raw) for raw in items]
+
+
+def normalize(raw):
+    """Turn one question from the server into the shape question_card() expects."""
+    options = raw.get("options") or raw.get("choices") or []
+    correct = raw.get("correct_answer", raw.get("answer", raw.get("correct_option")))
+    if options and isinstance(options[0], dict):  # options like {"text": "...", "is_correct": true}
+        texts = [o.get("text") or o.get("option_text") or o.get("label") or "" for o in options]
+        for o, text in zip(options, texts):
+            if o.get("is_correct"):
+                correct = text
+        options = texts
+
+    kind = str(raw.get("question_type") or raw.get("type") or "").lower().replace("/", "_").replace(" ", "_").replace("-", "_")
+    kind = TYPES.get(kind, "MCQ" if options else "Short answer")
+
+    if kind == "True/False":
+        options = options or ["True", "False"]
+        if isinstance(correct, bool) or str(correct).lower() in ("true", "false"):
+            correct = str(correct).capitalize()
+    elif options and isinstance(correct, int) and 0 <= correct < len(options):  # the answer as a position
+        correct = options[correct]
+    elif options and isinstance(correct, str) and len(correct) == 1 and correct.upper() in "ABCDE"[:len(options)]:
+        correct = options["ABCDE".index(correct.upper())]  # the answer as a letter
+
+    topic = raw.get("topic") or raw.get("subject") or "General"
+    if isinstance(topic, dict):  # a topic can arrive as {"id": 3, "name": "DBMS"}
+        topic = topic.get("name") or topic.get("title") or "General"
+    marks = raw.get("marks") or raw.get("mark") or raw.get("points") or 1
+    if isinstance(marks, float) and marks.is_integer():  # 2.0 -> 2
+        marks = int(marks)
+
+    difficulty = str(raw.get("difficulty") or "medium").capitalize()
+    return {"id": raw.get("id"),
+            "text": raw.get("question_text") or raw.get("text") or raw.get("question") or "(no question text)",
+            "type": kind, "options": options, "correct": "" if correct is None else str(correct),
+            "explanation": raw.get("explanation") or "No explanation.",
+            "difficulty": difficulty if difficulty in ("Easy", "Medium", "Hard") else "Medium",
+            "topic": str(topic), "marks": marks}

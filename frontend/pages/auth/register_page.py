@@ -50,7 +50,7 @@ def register_page(page, go):
             say("error", problem)
             return
         go("login", email=email,
-           notice="Account created. You can log in once your email is verified.")
+           notice="Account created. Open the verification link we emailed you, then log in.")
 
     def open_login():
         go("login")
