@@ -4,6 +4,10 @@ from fastapi import APIRouter
 # Import the authentication router.
 from backend.app.api.v1.auth import router as auth_router
 
+# Import the question-bank router.
+from backend.app.api.v1.questions import router as questions_router
+from backend.app.api.v1.generation import router as generation_router
+
 
 # Create the main version-one API router.
 api_router = APIRouter(
@@ -14,3 +18,7 @@ api_router = APIRouter(
 
 # Register the authentication router under version one.
 api_router.include_router(auth_router)
+
+# Register question-bank endpoints under version one.
+api_router.include_router(questions_router)
+api_router.include_router(generation_router)

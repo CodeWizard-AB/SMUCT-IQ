@@ -14,6 +14,8 @@ class Settings(BaseSettings):
     DATABASE_URL: str
 
     GOOGLE_API_KEY: str | None = None
+    GEMINI_MODEL: str = "gemini-2.5-flash"
+    AI_TEMPERATURE: float = 0.3
 
     IMAGEKIT_PUBLIC_KEY: str | None = None
     IMAGEKIT_PRIVATE_KEY: str | None = None
@@ -22,7 +24,7 @@ class Settings(BaseSettings):
     JWT_SECRET_KEY: SecretStr
     JWT_ALGORITHM: str = 'HS256'
 
-    ACCESS_TOKEN_EXPIRE_MINUTES: int = 15
+    ACCESS_TOKEN_EXPIRE_MINUTES: int = 150
     REFRESH_TOKEN_EXPIRE_DAYS: int = 7
 
     JWT_ISSUER: str = "smuct-iq"

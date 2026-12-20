@@ -31,7 +31,7 @@ async def health_check():
 async def database_health_check():
     if not check_database_connection():
         raise HTTPException(
-            status_code=503, details='Database connection failed')
+            status_code=503, detail='Database connection failed')
 
     return {
         'status': 'healthy',
