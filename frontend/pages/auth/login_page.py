@@ -38,8 +38,23 @@ def login_page(page, go, email="", notice=None):
             return
         go("dashboard")
 
+    async def resend():  # "I never got the verification email"
+        email = email_field.value.strip()
+        if not email:
+            say("error", "Type your email above first, then press Resend verification email.")
+            return
+        problem, text = None, ""
+        try:
+            text = await auth.resend_verification(email)
+        except ApiError as error:
+            problem = str(error)
+        say("error", problem) if problem else say("success", text or "Verification email sent. Check your inbox.")
+
     def open_register():
         go("register")
+
+    def open_forgot():
+        go("forgot", email=email_field.value.strip())
 
     login_button.on_click = do_login
     password_field.on_submit = do_login  # pressing Enter also logs in
@@ -57,6 +72,9 @@ def login_page(page, go, email="", notice=None):
             email_field,
             password_field,
             login_button,
+            ft.Row([ft.TextButton("Forgot password?", on_click=open_forgot),
+                    ft.TextButton("Resend verification email", on_click=resend)],
+                   alignment=ft.MainAxisAlignment.CENTER, wrap=True),
             ft.TextButton("New here? Create an account", on_click=open_register),
         ], spacing=14, horizontal_alignment=ft.CrossAxisAlignment.STRETCH)),
     ], spacing=16, horizontal_alignment=ft.CrossAxisAlignment.STRETCH))

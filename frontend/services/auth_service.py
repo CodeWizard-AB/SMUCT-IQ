@@ -1,4 +1,4 @@
-# auth_service.py: one function per Authentication endpoint (login only for now).
+# auth_service.py: one function per Authentication endpoint.
 
 from frontend.services import session
 from frontend.services.api import ApiError, request
@@ -52,3 +52,33 @@ async def login(email, password):
         raise ApiError("The server did not send a login token.")
     session.access_token = body["access_token"]
     session.refresh_token = body.get("refresh_token")
+
+
+# ---------- password and account ----------
+async def forgot_password(email):
+    # POST /forgot-password {"email"}  ->  {"message"}. The server emails a reset token.
+    return (await request("POST", f"{PREFIX}/forgot-password", {"email": email})).get("message", "")
+
+
+async def reset_password(token, new_password):
+    # POST /reset-password {"token", "new_password"}  ->  {"message"}
+    return (await request("POST", f"{PREFIX}/reset-password",
+                          {"token": token, "new_password": new_password})).get("message", "")
+
+
+async def change_password(current_password, new_password):
+    # POST /change-password (needs login)  ->  {"message"}
+    return (await request("POST", f"{PREFIX}/change-password", auth=True,
+                          data={"current_password": current_password, "new_password": new_password})).get("message", "")
+
+
+async def resend_verification(email):
+    # POST /resend-verification {"email"}  ->  {"message"}
+    return (await request("POST", f"{PREFIX}/resend-verification", {"email": email})).get("message", "")
+
+
+async def update_name(full_name):
+    # PATCH /api/v1/users/me {"full_name"} (needs login). Also updates the name we remember.
+    body = await request("PATCH", "/api/v1/users/me", {"full_name": full_name}, auth=True)
+    session.user["name"] = body.get("full_name") or full_name
+    return session.user["name"]

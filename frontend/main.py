@@ -12,6 +12,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import flet as ft  # noqa: E402
 
 from frontend.components.ui import TEAL  # noqa: E402
+from frontend.pages.auth.forgot_password_page import forgot_password_page  # noqa: E402
 from frontend.pages.auth.login_page import login_page  # noqa: E402
 from frontend.pages.auth.register_page import register_page  # noqa: E402
 from frontend.pages.student.student_dashboard_page import student_dashboard_page  # noqa: E402
@@ -21,6 +22,7 @@ from frontend.services import session  # noqa: E402
 PAGES = {
     "login": login_page,
     "register": register_page,
+    "forgot": forgot_password_page,
     "student_dashboard": student_dashboard_page,
     "teacher_dashboard": teacher_dashboard_page,
 }

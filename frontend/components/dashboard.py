@@ -2,7 +2,7 @@
 
 import flet as ft
 
-from frontend.components.ui import GREY, TEAL, banner, card, role_chip
+from frontend.components.ui import GREY, TEAL, banner, card, password_box, role_chip
 from frontend.services import auth_service as auth
 from frontend.services.api import ApiError
 
@@ -12,9 +12,60 @@ def coming_soon(name):  # a placeholder screen for menu items we have not built 
                       card(ft.Text("Coming soon.", color=GREY))], spacing=16)
 
 
-def profile_screen(page, go, user):  # real data from GET /me
+def profile_screen(page, go, user):  # real data from GET /me, with name editing and change password
     message, say = banner(page)
     all_button = ft.OutlinedButton("Log out of all devices", icon=ft.Icons.DEVICES)
+    name_field = ft.TextField(label="Full name", value=user["name"], expand=True)
+    name_button = ft.FilledButton("Save name", icon=ft.Icons.SAVE)
+    current = password_box("Current password")
+    new = password_box("New password (8+ characters)")
+    confirm = password_box("Confirm new password")
+    password_button = ft.FilledButton("Change password", icon=ft.Icons.LOCK_RESET)
+
+    async def save_name():
+        wanted = name_field.value.strip()
+        if not wanted:
+            say("error", "The name cannot be empty.")
+            return
+        name_button.disabled = True
+        message.visible = False
+        page.update()
+        problem = None
+        try:
+            await auth.update_name(wanted)
+        except ApiError as error:
+            problem = str(error)
+        name_button.disabled = False
+        if problem:
+            say("error", problem)
+            return
+        say("success", "Name saved. The menu shows it the next time you log in.")
+
+    async def change_password():
+        if not current.value:
+            say("error", "Enter your current password.")
+            return
+        if len(new.value) < 8:
+            say("error", "The new password needs at least 8 characters.")
+            return
+        if new.value != confirm.value:
+            say("error", "The two new passwords do not match.")
+            return
+        password_button.disabled = True
+        message.visible = False
+        page.update()
+        problem = None
+        try:
+            await auth.change_password(current.value, new.value)
+        except ApiError as error:
+            problem = str(error)
+        password_button.disabled = False
+        if problem:
+            say("error", problem)
+            return
+        for field in (current, new, confirm):
+            field.value = ""
+        say("success", "Password changed.")
 
     async def log_out_everywhere():
         all_button.disabled = True
@@ -30,13 +81,17 @@ def profile_screen(page, go, user):  # real data from GET /me
             return
         go("login", notice="You were logged out on every device.")
 
+    name_button.on_click = save_name
+    password_button.on_click = change_password
     all_button.on_click = log_out_everywhere
     return ft.Column([
         ft.Text("Profile", size=28, weight=ft.FontWeight.BOLD), message,
-        card(ft.Column([ft.Row([ft.Text("Name", color=GREY, width=80), ft.Text(user["name"])]),
-                        ft.Row([ft.Text("Email", color=GREY, width=80), ft.Text(user["email"])]),
+        card(ft.Column([ft.Row([ft.Text("Email", color=GREY, width=80), ft.Text(user["email"])]),
                         ft.Row([ft.Text("Role", color=GREY, width=80), role_chip(user["role"])]),
-                        ft.Container(height=6), all_button], spacing=12))], spacing=16)
+                        ft.Row([name_field, name_button], spacing=12)], spacing=12)),
+        card(ft.Column([ft.Text("Change password", weight=ft.FontWeight.BOLD), current, new, confirm,
+                        ft.Row([password_button], alignment=ft.MainAxisAlignment.END)], spacing=12)),
+        card(all_button)], spacing=16, scroll=ft.ScrollMode.AUTO)
 
 
 def dashboard_layout(page, go, user, menu, nav=None):
