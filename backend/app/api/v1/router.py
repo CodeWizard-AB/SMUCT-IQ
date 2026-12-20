@@ -4,6 +4,7 @@ from fastapi import APIRouter
 # Import the authentication router.
 from backend.app.api.v1.auth import router as auth_router
 from backend.app.api.v1.courses import router as courses_router
+from backend.app.api.v1.exam_monitoring import router as exam_monitoring_router
 from backend.app.api.v1.exams import router as exams_router
 from backend.app.api.v1.generation import router as generation_router
 
@@ -32,6 +33,7 @@ api_router.include_router(questions_router)
 api_router.include_router(generation_router)
 api_router.include_router(courses_router)
 api_router.include_router(exams_router)
+api_router.include_router(exam_monitoring_router)
 api_router.include_router(student_dashboard_router)
 api_router.include_router(student_exams_router)
 api_router.include_router(student_performance_router)
