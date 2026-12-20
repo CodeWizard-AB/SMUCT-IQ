@@ -9,14 +9,14 @@
 #
 # Generate sends the request to POST /api/v1/generation/questions, waits for the job to finish, then shows
 # the new questions. The server saves them to the question bank as drafts.
-# File upload is not connected yet (it needs a file upload request).
+# The File method uploads the chosen file to POST /api/v1/generation/questions/file (desktop app only).
 
 import flet as ft
 
 from frontend.components.question_card import question_card
 from frontend.components.ui import GREY, banner, card
 from frontend.components.widgets import dropdown
-from frontend.services import generation_service, question_service
+from frontend.services import generation_file_service, generation_service, question_service
 from frontend.services.api import ApiError
 
 METHODS = [("topic", "Topic", ft.Icons.LIGHTBULB), ("text", "Text", ft.Icons.NOTES),
@@ -27,7 +27,7 @@ FILE_TYPES = ["pdf", "docx", "txt", "png", "jpg", "jpeg"]
 def ai_generate_screen(page):
     picker = ft.FilePicker()
     page.services.append(picker)  # the file chooser has to be registered with the page
-    chosen = {"method": "topic", "file": None}
+    chosen = {"method": "topic", "file": None, "path": None}
     message, say = banner(page)  # red message box for errors
 
     # ---------- the 4 ways to give input ----------
@@ -47,6 +47,7 @@ def ai_generate_screen(page):
         if not files:  # they closed the window without choosing
             return
         chosen["file"] = files[0].name
+        chosen["path"] = files[0].path  # None when the app runs in a web browser
         upload_icon.icon, upload_icon.color = ft.Icons.DESCRIPTION, ft.Colors.GREEN
         upload_title.value = files[0].name
         upload_note.value = "Click to choose a different file"
@@ -142,9 +143,9 @@ def ai_generate_screen(page):
             hint.value = problem
             page.update()
             return
-        if method == "file":
-            hint.value = ""
-            say("error", "File upload is not connected yet. Use Topic, Text or Existing for now.")
+        if method == "file" and not chosen["path"]:
+            hint.value = "Can't read that file. File upload works in the desktop app, not in a browser."
+            page.update()
             return
         hint.value, message.visible = "", False
         generate_button.disabled, spinner.visible = True, True
@@ -157,7 +158,10 @@ def ai_generate_screen(page):
 
         problem, new_questions = None, []
         try:
-            job = await generation_service.generate(
+            send = generation_service.generate
+            if method == "file":
+                send = lambda *args, **kwargs: generation_file_service.generate_from_file(chosen["path"], **kwargs)
+            job = await send(
                 method,
                 topic=subject.value.strip() or (prompt.value.strip()[:100] if method == "topic" else ""),
                 text=notes.value.strip() if method == "text" else existing.value.strip() if method == "existing" else "",

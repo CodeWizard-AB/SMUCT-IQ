@@ -1,5 +1,5 @@
 # question_card.py: shows ONE question with everything the AI sends back:
-# text, options, correct answer, explanation, difficulty, topic, marks, type.
+# text, options, correct answer, explanation, difficulty, topic, marks, type, and its review status.
 
 import flet as ft
 
@@ -8,13 +8,24 @@ from frontend.components.widgets import DIFFICULTY_COLORS, chip
 
 LETTERS = "ABCDE"
 
+# review status -> chip colour (a status we do not know yet just gets teal)
+QUESTION_STATUS_COLORS = {"draft": ft.Colors.ORANGE, "approved": ft.Colors.GREEN, "active": ft.Colors.GREEN,
+                          "archived": ft.Colors.GREY}
+
 
 def question_card(q, number=None, actions=True):
-    """q is a dict: text, type, options, correct, explanation, difficulty, topic, marks."""
+    """q is a dict: text, type, options, correct, explanation, difficulty, topic, marks (and optionally status).
+
+    actions:  False       no buttons
+              a list      those buttons, shown at the bottom right (the question bank uses this)
+              True        the old look-only Edit / Delete buttons"""
     heading = f"{number}. {q['text']}" if number else q["text"]
-    rows = [ft.Row([chip(q["type"], ft.Colors.BLUE), chip(q["difficulty"], DIFFICULTY_COLORS[q["difficulty"]]),
-                    chip(q["topic"], ft.Colors.PURPLE), chip(f"{q['marks']} mark" + ("" if q["marks"] == 1 else "s"), ft.Colors.TEAL)],
-                   spacing=6, wrap=True),
+    chips = [chip(q["type"], ft.Colors.BLUE), chip(q["difficulty"], DIFFICULTY_COLORS[q["difficulty"]]),
+             chip(q["topic"], ft.Colors.PURPLE),
+             chip(f"{q['marks']} mark" + ("" if q["marks"] == 1 else "s"), ft.Colors.TEAL)]
+    if q.get("status"):
+        chips.insert(0, chip(q["status"].capitalize(), QUESTION_STATUS_COLORS.get(q["status"], ft.Colors.TEAL)))
+    rows = [ft.Row(chips, spacing=6, wrap=True),
             ft.Text(heading, weight=ft.FontWeight.BOLD)]
 
     if q["options"]:  # MCQ and true/false: list the options, the correct one in green
@@ -31,7 +42,10 @@ def question_card(q, number=None, actions=True):
 
     rows.append(ft.Container(ft.Text(f"Explanation: {q['explanation']}", size=12, color=GREY),
                              padding=10, border_radius=8, bgcolor=ft.Colors.with_opacity(0.06, ft.Colors.ON_SURFACE)))
-    if actions:
+    if isinstance(actions, (list, tuple)):
+        if actions:
+            rows.append(ft.Row(list(actions), alignment=ft.MainAxisAlignment.END, spacing=8, wrap=True))
+    elif actions:
         rows.append(ft.Row([ft.TextButton("Edit", icon=ft.Icons.EDIT),
                             ft.TextButton("Delete", icon=ft.Icons.DELETE)], alignment=ft.MainAxisAlignment.END))
     return card(ft.Column(rows, spacing=8), padding=16)

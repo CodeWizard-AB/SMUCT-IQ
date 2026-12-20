@@ -1,6 +1,9 @@
 # course_service.py: the Courses endpoints.
-#   GET  /api/v1/courses  ->  {"items": [...], "total": N, "page": 1, "page_size": 20}
-#   POST /api/v1/courses  ->  creates a course for the logged-in teacher
+#   GET    /api/v1/courses              ->  {"items": [...], "total": N, "page": 1, "page_size": 20}
+#   POST   /api/v1/courses              ->  creates a course for the logged-in teacher
+#   GET    /api/v1/courses/{course_id}  ->  one course
+#   PATCH  /api/v1/courses/{course_id}  ->  changes a course, answers with the course
+#   DELETE /api/v1/courses/{course_id}  ->  removes it (204, no body)
 
 from frontend.services.api import request
 
@@ -28,6 +31,19 @@ async def create_course(code, name, description="", level="", year=""):
         "course_code": code, "name": name, "description": description,
         "educational_level": level, "academic_year": year, "is_active": True}, auth=True)
     return normalize(body)
+
+
+async def update_course(course_id, code, name, description="", level="", year="", active=True):
+    """Save changes to a course. Raises ApiError if the server says no."""
+    body = await request("PATCH", f"{PREFIX}/{course_id}", data={
+        "course_code": code, "name": name, "description": description,
+        "educational_level": level, "academic_year": year, "is_active": active}, auth=True)
+    return normalize(body)
+
+
+async def delete_course(course_id):
+    """Delete a course. There is no undo."""
+    await request("DELETE", f"{PREFIX}/{course_id}", auth=True)
 
 
 def normalize(raw):

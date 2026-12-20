@@ -26,6 +26,26 @@ async def list_questions():
     return [normalize(raw) for raw in items]
 
 
+async def approve_question(question_id):
+    """PATCH .../approve: turns an AI draft into an approved question. Returns the updated question."""
+    return normalize(await request("PATCH", f"{PREFIX}/{question_id}/approve", auth=True))
+
+
+async def archive_question(question_id):
+    """PATCH .../archive: hides a question from use. Returns the updated question."""
+    return normalize(await request("PATCH", f"{PREFIX}/{question_id}/archive", auth=True))
+
+
+async def delete_question(question_id):
+    await request("DELETE", f"{PREFIX}/{question_id}", auth=True)
+
+
+async def bulk_delete_questions(question_ids):
+    """POST .../bulk-delete with {"question_ids": [...]}. Returns the ids that were deleted."""
+    body = await request("POST", f"{PREFIX}/bulk-delete", data={"question_ids": list(question_ids)}, auth=True)
+    return body.get("deleted_ids", [])
+
+
 def normalize(raw):
     """Turn one question from the server into the shape question_card() expects."""
     options = raw.get("options") or raw.get("choices") or []
