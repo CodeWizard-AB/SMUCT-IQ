@@ -5,7 +5,7 @@ import pytest
 
 # Use an in-memory database for isolated examination attempt tests.
 from sqlalchemy.pool import StaticPool
-from sqlmodel import Session, SQLModel, create_engine
+from sqlmodel import Session, SQLModel, create_engine, select
 
 # Import models required for course access and attempt snapshots.
 from backend.app.models import (
@@ -14,6 +14,7 @@ from backend.app.models import (
     Exam,
     ExamAttempt,
     ExamQuestion,
+    ExamResult,
     Question,
     QuestionOption,
     User,
@@ -252,6 +253,14 @@ def test_student_attempt_lifecycle_and_saved_answers():
         assert submitted.status == "submitted"
         assert submitted.remaining_seconds == 0
         assert submitted.submitted_at is not None
+        result = session.exec(
+            select(ExamResult).where(
+                ExamResult.attempt_id == attempt_read.id
+            )
+        ).first()
+        assert result is not None
+        assert result.grading_status == "pending"
+        assert result.publication_status == "pending"
         assert submit_exam_attempt(
             session,
             attempt_read.id,

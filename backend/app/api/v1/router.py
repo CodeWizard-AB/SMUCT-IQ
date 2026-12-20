@@ -12,6 +12,8 @@ from backend.app.api.v1.questions import router as questions_router
 from backend.app.api.v1.student_attempts import router as student_attempts_router
 from backend.app.api.v1.student_dashboard import router as student_dashboard_router
 from backend.app.api.v1.student_exams import router as student_exams_router
+from backend.app.api.v1.student_results import attempt_results_router
+from backend.app.api.v1.student_results import router as student_results_router
 from backend.app.api.v1.teacher_dashboard import router as teacher_dashboard_router
 
 # Create the main version-one API router.
@@ -32,4 +34,6 @@ api_router.include_router(exams_router)
 api_router.include_router(student_dashboard_router)
 api_router.include_router(student_exams_router)
 api_router.include_router(student_attempts_router)
+api_router.include_router(student_results_router)
+api_router.include_router(attempt_results_router)
 api_router.include_router(teacher_dashboard_router)

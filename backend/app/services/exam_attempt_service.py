@@ -28,6 +28,7 @@ from backend.app.schemas.exam_attempt import (
     ExamAttemptRead,
     SaveAttemptAnswerRequest,
 )
+from backend.app.services.exam_result_service import create_attempt_result
 
 
 # Raise when the attempt is not owned by the current student or does not exist.
@@ -212,6 +213,7 @@ def _read_attempt(
     ):
         _finalize_attempt(attempt, now, timed_out=True)
         session.add(attempt)
+        create_attempt_result(session, attempt, now)
         session.commit()
         session.refresh(attempt)
     return _build_attempt_read(session, attempt, datetime.now(UTC))
@@ -244,6 +246,7 @@ def start_exam_attempt(
             return _read_attempt(session, existing_attempt), False
         _finalize_attempt(existing_attempt, now, timed_out=True)
         session.add(existing_attempt)
+        create_attempt_result(session, existing_attempt, now)
         session.commit()
         raise AttemptUnavailableError(
             "The previous attempt expired. Start a new attempt to continue."
@@ -436,6 +439,7 @@ def save_attempt_answer(
     ):
         _finalize_attempt(attempt, now, timed_out=True)
         session.add(attempt)
+        create_attempt_result(session, attempt, now)
         session.commit()
         raise AttemptStateError("The attempt expired and was submitted.")
     if attempt.status != "in_progress":
@@ -546,6 +550,9 @@ def submit_exam_attempt(
         lock=True,
     )
     if attempt.status in {"submitted", "timed_out"}:
+        create_attempt_result(session, attempt, datetime.now(UTC))
+        session.commit()
+        session.refresh(attempt)
         return _build_attempt_read(session, attempt, datetime.now(UTC))
     if attempt.status != "in_progress":
         raise AttemptStateError("This attempt cannot be submitted.")
@@ -553,6 +560,7 @@ def submit_exam_attempt(
     timed_out = _as_utc(attempt.expires_at) <= now
     _finalize_attempt(attempt, now, timed_out=timed_out)
     session.add(attempt)
+    create_attempt_result(session, attempt, now)
     session.commit()
     session.refresh(attempt)
     return _build_attempt_read(session, attempt, datetime.now(UTC))
@@ -572,6 +580,7 @@ def synchronize_expired_attempts(session: Session) -> int:
     for attempt in expired_attempts:
         _finalize_attempt(attempt, now, timed_out=True)
         session.add(attempt)
+        create_attempt_result(session, attempt, now)
     if expired_attempts:
         session.commit()
     return len(expired_attempts)

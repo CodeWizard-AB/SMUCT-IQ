@@ -74,6 +74,19 @@ class ExamCreate(BaseModel):
     description: str | None = Field(default=None, max_length=10000)
     duration_minutes: int = Field(ge=1, le=600)
     instructions: str | None = Field(default=None, max_length=10000)
+    pass_mark: int | None = Field(
+        default=None,
+        ge=0,
+        description="Passing score in marks; omit to disable pass/fail.",
+    )
+    result_release_policy: Literal["after_close", "immediate"] = Field(
+        default="after_close",
+        description="Release graded results only after close, or immediately.",
+    )
+    show_correct_answers_after_release: bool = Field(
+        default=False,
+        description="Allow answer review only after the result is released.",
+    )
     starts_at: datetime | None = None
     ends_at: datetime | None = None
     questions: list[ExamQuestionCreate] = Field(default_factory=list, max_length=200)
@@ -101,6 +114,19 @@ class ExamUpdate(BaseModel):
     description: str | None = Field(default=None, max_length=10000)
     duration_minutes: int | None = Field(default=None, ge=1, le=600)
     instructions: str | None = Field(default=None, max_length=10000)
+    pass_mark: int | None = Field(
+        default=None,
+        ge=0,
+        description="Passing score in marks; null disables pass/fail.",
+    )
+    result_release_policy: Literal["after_close", "immediate"] | None = Field(
+        default=None,
+        description="Release graded results only after close, or immediately.",
+    )
+    show_correct_answers_after_release: bool | None = Field(
+        default=None,
+        description="Allow answer review only after the result is released.",
+    )
     starts_at: datetime | None = None
     ends_at: datetime | None = None
     questions: list[ExamQuestionCreate] | None = Field(default=None, max_length=200)
@@ -123,6 +149,16 @@ class ExamUpdate(BaseModel):
             raise ValueError("Exam title cannot be null.")
         if "duration_minutes" in self.model_fields_set and self.duration_minutes is None:
             raise ValueError("Exam duration cannot be null.")
+        if (
+            "result_release_policy" in self.model_fields_set
+            and self.result_release_policy is None
+        ):
+            raise ValueError("Result release policy cannot be null.")
+        if (
+            "show_correct_answers_after_release" in self.model_fields_set
+            and self.show_correct_answers_after_release is None
+        ):
+            raise ValueError("Answer release setting cannot be null.")
         if self.questions is not None:
             question_ids = [item.question_id for item in self.questions]
             if len(question_ids) != len(set(question_ids)):
@@ -173,6 +209,9 @@ class ExamRead(BaseModel):
     description: str | None
     duration_minutes: int
     instructions: str | None
+    pass_mark: int | None
+    result_release_policy: Literal["after_close", "immediate"]
+    show_correct_answers_after_release: bool
     status: Literal["draft", "scheduled", "published", "closed", "archived"]
     starts_at: datetime | None
     ends_at: datetime | None
