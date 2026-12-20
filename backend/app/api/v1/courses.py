@@ -11,6 +11,7 @@ from sqlmodel import Session, select
 # Import application authentication and database dependencies.
 from backend.app.core.dependencies import get_current_user
 from backend.app.database.session import get_session
+from backend.app.models.exam import Exam
 
 # Import models used for teacher role checks and course ownership.
 from backend.app.models.role import Role
@@ -159,6 +160,14 @@ def remove_course(
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Course not found.",
+        )
+    existing_exam = session.exec(
+        select(Exam.id).where(Exam.course_id == course_id)
+    ).first()
+    if existing_exam is not None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Courses with exams cannot be deleted. Deactivate the course instead.",
         )
     delete_course(session, course)
     return Response(status_code=status.HTTP_204_NO_CONTENT)

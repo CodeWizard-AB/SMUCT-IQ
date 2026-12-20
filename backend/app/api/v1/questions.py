@@ -2,6 +2,7 @@
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
+from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, select
 
 # Import authentication and database dependencies.
@@ -144,4 +145,11 @@ def remove_question(
     question = get_owned_question(session, question_id, current_user.id)
     if question is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Question not found.")
-    delete_question(session, question)
+    try:
+        delete_question(session, question)
+    except IntegrityError as error:
+        session.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="This question is assigned to an exam and cannot be deleted.",
+        ) from error
