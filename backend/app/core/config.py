@@ -14,6 +14,8 @@ class Settings(BaseSettings):
     DATABASE_URL: str
 
     GOOGLE_API_KEY: str | None = None
+    GEMINI_MODEL: str = "gemini-2.5-flash"
+    AI_TEMPERATURE: float = 0.3
 
     IMAGEKIT_PUBLIC_KEY: str | None = None
     IMAGEKIT_PRIVATE_KEY: str | None = None

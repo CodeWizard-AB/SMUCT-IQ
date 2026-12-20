@@ -34,7 +34,7 @@ foreign keys.
 
 | Table | Purpose | Important fields |
 | --- | --- | --- |
-| `questions` | Teacher-created questions | `created_by`, `question_text`, `question_type`, `difficulty`, `explanation`, `status`, `source_type`, `topic` |
+| `questions` | Teacher-created questions | `created_by`, `generation_job_id`, `question_text`, `question_type`, `difficulty`, `explanation`, `status`, `source_type`, `topic`, `marks`, `educational_level`, `language`, `correct_answer` |
 | `question_options` | Multiple-choice answers | `question_id`, `option_text`, `position`, `is_correct` |
 
 `questions.created_by` references `users.id`. Each question option references

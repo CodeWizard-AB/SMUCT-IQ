@@ -1,11 +1,11 @@
 # Import UUID to define unique identifiers for questions and their owners.
 from uuid import UUID, uuid4
 
-# Import Field to define database columns and their constraints.
-from sqlmodel import Field
-
 # Import Text to store long question and explanation content.
 from sqlalchemy import Text
+
+# Import Field to define database columns and their constraints.
+from sqlmodel import Field
 
 # Import our existing timestamp mixin for created_at and updated_at.
 from backend.app.models.base import TimestampMixin
@@ -27,6 +27,14 @@ class Question(TimestampMixin, table=True):
     # The foreign key connects this column to users.id.
     created_by: UUID = Field(
         foreign_key="users.id",
+        index=True,
+    )
+
+    # Link this question to the AI generation request that created it.
+    # Nullable because teachers can also create questions manually.
+    generation_job_id: UUID | None = Field(
+        default=None,
+        foreign_key="generation_jobs.id",
         index=True,
     )
 
@@ -78,4 +86,29 @@ class Question(TimestampMixin, table=True):
     topic: str | None = Field(
         default=None,
         max_length=255,
+    )
+
+    # Store the marks awarded for this question.
+    marks: int = Field(
+        default=1,
+        ge=1,
+        le=100,
+    )
+
+    # Store the educational level or course level targeted by the question.
+    educational_level: str | None = Field(
+        default=None,
+        max_length=100,
+    )
+
+    # Store the language used for the question text and answers.
+    language: str = Field(
+        default="English",
+        max_length=50,
+    )
+
+    # Store the direct answer for short-answer questions.
+    correct_answer: str | None = Field(
+        default=None,
+        sa_type=Text,
     )
