@@ -22,8 +22,8 @@ from backend.app.services.student_exam_service import (
 )
 
 
-# Verify available, upcoming, detail, search, filter, and completed exam views.
-def test_student_exam_views_are_enrollment_and_attempt_scoped():
+# Verify all-course exam discovery and student-scoped attempt history.
+def test_student_exam_views_are_available_without_course_enrollment():
     engine = create_engine(
         "sqlite://",
         connect_args={"check_same_thread": False},
@@ -220,10 +220,11 @@ def test_student_exam_views_are_enrollment_and_attempt_scoped():
             page=1,
             page_size=20,
         )
-        assert all_available.total == 2
+        assert all_available.total == 3
         assert {exam.title for exam in all_available.items} == {
             "Active Databases",
             "Upcoming Systems",
+            "Private Course Exam",
         }
 
         active_only = list_available_student_exams(
@@ -251,16 +252,20 @@ def test_student_exam_views_are_enrollment_and_attempt_scoped():
             page=1,
             page_size=20,
         )
-        assert [exam.title for exam in upcoming.items] == ["Upcoming Systems"]
+        assert [exam.title for exam in upcoming.items] == [
+            "Private Course Exam",
+            "Upcoming Systems",
+        ]
 
         detail = get_available_student_exam(session, student.id, active_exam.id)
         assert detail is not None
         assert detail.starts_at == active_exam.starts_at
-        assert get_available_student_exam(
+        unenrolled_detail = get_available_student_exam(
             session,
             student.id,
             unenrolled_exam.id,
-        ) is None
+        )
+        assert unenrolled_detail is not None
 
         completed = list_completed_student_exams(
             session,
