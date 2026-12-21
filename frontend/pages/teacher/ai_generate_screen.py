@@ -15,7 +15,7 @@ import flet as ft
 
 from frontend.components.question_card import question_card
 from frontend.components.ui import GREY, banner, card
-from frontend.components.widgets import dropdown
+from frontend.components.widgets import chip, dropdown
 from frontend.services import generation_file_service, generation_service, question_service
 from frontend.services.api import ApiError
 
@@ -121,6 +121,87 @@ def ai_generate_screen(page):
     hint = ft.Text("", color=ft.Colors.ERROR)
     spinner = ft.ProgressRing(width=18, height=18, visible=False)
     generate_button = ft.FilledButton("Generate questions", icon=ft.Icons.AUTO_AWESOME)
+    jobs_status = ft.Text("Loading recent jobs...", color=GREY)
+    jobs_list = ft.Column(spacing=8)
+
+    async def show_job(job_id):
+        try:
+            job = await generation_service.get_job(job_id)
+        except ApiError as error:
+            say("error", str(error))
+            return
+        files = job.get("files") or []
+        details = [
+            ft.Text(f"Status: {job.get('status', 'unknown').replace('_', ' ').capitalize()}"),
+            ft.Text(f"Questions requested: {job.get('question_count', 0)}"),
+            ft.Text(f"Questions generated: {job.get('generated_count', 0)}"),
+            ft.Text(f"Created: {job.get('created_at', '')}"),
+        ]
+        if job.get("error_message"):
+            details.append(ft.Text(f"Error: {job['error_message']}", color=ft.Colors.ERROR))
+        if files:
+            details.append(ft.Text("Uploaded files", weight=ft.FontWeight.BOLD))
+            details.extend(ft.Text(f"{file['filename']} · {file['size_bytes']:,} bytes") for file in files)
+        page.show_dialog(
+            ft.AlertDialog(
+                modal=True,
+                title=ft.Text("Generation job"),
+                content=ft.Column(details, tight=True, scroll=ft.ScrollMode.AUTO),
+                actions=[ft.TextButton("Close", on_click=lambda e: page.pop_dialog())],
+            )
+        )
+
+    async def refresh_jobs():
+        try:
+            jobs = await generation_service.list_jobs()
+        except ApiError as error:
+            jobs_status.value = ""
+            jobs_list.controls = []
+            say("error", str(error))
+            return
+        jobs_status.value = f"{len(jobs)} recent job{'s' if len(jobs) != 1 else ''}"
+        jobs_list.controls = [
+            ft.Row(
+                [
+                    ft.Column(
+                        [
+                            ft.Text(
+                                job.get("topic") or f"{job.get('input_type', 'AI')} generation",
+                                weight=ft.FontWeight.BOLD,
+                            ),
+                            ft.Text(
+                                f"{job.get('generated_count', 0)} / "
+                                f"{job.get('question_count', 0)} questions",
+                                size=12,
+                                color=GREY,
+                            ),
+                        ],
+                        spacing=2,
+                        expand=True,
+                    ),
+                    chip(
+                        str(job.get("status") or "unknown").replace("_", " ").capitalize(),
+                        ft.Colors.GREEN
+                        if job.get("status") == "completed"
+                        else ft.Colors.RED
+                        if job.get("status") == "failed"
+                        else ft.Colors.BLUE,
+                    ),
+                    ft.TextButton(
+                        "Details",
+                        on_click=lambda e, job_id=job["id"]: page.run_task(
+                            show_job,
+                            job_id,
+                        ),
+                    ),
+                ],
+                spacing=8,
+            )
+            for job in jobs[:5]
+        ]
+        if not jobs:
+            jobs_list.controls = [ft.Text("No generation jobs yet.", color=GREY)]
+        page.update()
 
     def show_questions(items, note):  # fill the right panel with the new questions
         question_list.alignment = ft.MainAxisAlignment.START
@@ -185,6 +266,7 @@ def ai_generate_screen(page):
                        "Saved to your question bank as drafts. Review them there before using them in an exam."
                        if new_questions else
                        "The job finished, but no questions were found for it. Check your question bank.")
+        await refresh_jobs()
         page.update()
 
     generate_button.on_click = generate
@@ -195,7 +277,21 @@ def ai_generate_screen(page):
         message,
         question_list,
         ft.Row([hint, generate_button], alignment=ft.MainAxisAlignment.END),
+        ft.Divider(),
+        ft.Row(
+            [
+                ft.Text("Recent generations", weight=ft.FontWeight.BOLD, expand=True),
+                ft.IconButton(
+                    ft.Icons.REFRESH,
+                    tooltip="Refresh generation history",
+                    on_click=lambda e: page.run_task(refresh_jobs),
+                ),
+            ]
+        ),
+        jobs_status,
+        jobs_list,
     ], spacing=12, expand=True), padding=24, expand=6)
 
+    page.run_task(refresh_jobs)
     return ft.Row([settings, questions], spacing=16, expand=True,
                   vertical_alignment=ft.CrossAxisAlignment.STRETCH)

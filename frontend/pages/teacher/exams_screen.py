@@ -19,6 +19,30 @@ def exams_screen(page, nav=None):  # nav lets a screen open another screen (see 
     status = ft.Text("", color=GREY)
     spinner = ft.ProgressRing(width=18, height=18, visible=False)
     exam_list = ft.Column(spacing=12)
+    search = ft.TextField(
+        label="Search exams",
+        prefix_icon=ft.Icons.SEARCH,
+        expand=True,
+        on_submit=lambda e: page.run_task(load),
+    )
+    status_filter = ft.Dropdown(
+        label="Status",
+        value="all",
+        width=180,
+        options=[
+            ft.DropdownOption(key="all", text="All statuses"),
+            *[
+                ft.DropdownOption(key=value, text=value.capitalize())
+                for value in ("draft", "scheduled", "published", "closed", "archived")
+            ],
+        ],
+    )
+    course_filter = ft.Dropdown(
+        label="Course",
+        value="all",
+        width=220,
+        options=[ft.DropdownOption(key="all", text="All courses")],
+    )
     exams = []          # the exams we loaded
     course_names = {}   # course id -> course name
     confirming = set()  # exams where "Delete" was clicked once and is waiting for a second click
@@ -27,7 +51,28 @@ def exams_screen(page, nav=None):  # nav lets a screen open another screen (see 
     bank_loaded = {"done": False}
 
     def open_results(exam):  # show this exam's results screen in place of the list
-        nav["open"](exam_results_screen(page, exam, lambda: nav["open"](exams_screen(page, nav))))
+        async def load_details():
+            try:
+                details = await exam_service.get_exam(exam["id"])
+            except ApiError as error:
+                say("error", str(error))
+                nav["open"](exams_screen(page, nav))
+                return
+            nav["open"](
+                exam_results_screen(
+                    page,
+                    details,
+                    lambda: nav["open"](exams_screen(page, nav)),
+                )
+            )
+
+        nav["open"](
+            screen(
+                title(exam["title"], "Loading the latest exam details..."),
+                ft.ProgressRing(),
+            )
+        )
+        page.run_task(load_details)
 
     # ---------- one row per exam ----------
     def exam_row(exam):
@@ -150,8 +195,23 @@ def exams_screen(page, nav=None):  # nav lets a screen open another screen (see 
         page.update()
         problem = None
         try:
-            loaded = await exam_service.list_exams()
-            course_names.update({c["id"]: c["name"] for c in await course_service.list_courses()})
+            courses = await course_service.list_courses()
+            course_names.clear()
+            course_names.update({course["id"]: course["name"] for course in courses})
+            course_filter.options = [
+                ft.DropdownOption(key="all", text="All courses"),
+                *[
+                    ft.DropdownOption(key=course["id"], text=course["name"])
+                    for course in courses
+                ],
+            ]
+            if course_filter.value not in {"all", *(course["id"] for course in courses)}:
+                course_filter.value = "all"
+            loaded = await exam_service.list_exams(
+                search.value or "",
+                status=None if status_filter.value == "all" else status_filter.value,
+                course_id=None if course_filter.value == "all" else course_filter.value,
+            )
         except ApiError as error:
             problem = str(error)
         spinner.visible = False
@@ -162,6 +222,8 @@ def exams_screen(page, nav=None):  # nav lets a screen open another screen (see 
         exams[:] = loaded
         render()
 
+    status_filter.on_select = lambda e: page.run_task(load)
+    course_filter.on_select = lambda e: page.run_task(load)
     async def act(call, exam_id):  # run publish / close / archive / duplicate / delete, then reload the list
         confirming.clear()
         message.visible = False
@@ -181,7 +243,22 @@ def exams_screen(page, nav=None):  # nav lets a screen open another screen (see 
         ft.Row([title("Exams", "Publish, close, archive or copy your exams."),
                 ft.Container(expand=True), spinner,
                 ft.IconButton(ft.Icons.REFRESH, tooltip="Reload", on_click=lambda e: page.run_task(load))]),
-        message, status, exam_list)
+        message,
+        ft.Row(
+            [
+                search,
+                ft.IconButton(
+                    ft.Icons.SEARCH,
+                    tooltip="Search",
+                    on_click=lambda e: page.run_task(load),
+                ),
+                status_filter,
+                course_filter,
+            ],
+            spacing=8,
+        ),
+        status,
+        exam_list)
 
 
 def create_exam_screen(page):
@@ -192,9 +269,35 @@ def create_exam_screen(page):
     pick_list = ft.Column(spacing=4)
 
     title_field = ft.TextField(label="Exam title", border_radius=12)
+    description = ft.TextField(
+        label="Description (optional)",
+        multiline=True,
+        min_lines=2,
+        max_lines=4,
+        border_radius=12,
+    )
     course = ft.Dropdown(label="Course", expand=True, border_radius=12, options=[])
     duration = ft.TextField(label="Duration (minutes)", value="30", width=170, border_radius=12,
                             keyboard_type=ft.KeyboardType.NUMBER)
+    pass_mark = ft.TextField(
+        label="Pass mark (optional)",
+        hint_text="Total marks",
+        width=180,
+        keyboard_type=ft.KeyboardType.NUMBER,
+    )
+    release_policy = ft.Dropdown(
+        label="Release results",
+        value="after_close",
+        options=[
+            ft.DropdownOption(key="after_close", text="After exam closes"),
+            ft.DropdownOption(key="immediate", text="As soon as grading is complete"),
+        ],
+        expand=True,
+    )
+    show_answers = ft.Checkbox(
+        label="Allow students to review correct answers after release",
+        value=False,
+    )
     instructions = ft.TextField(label="Instructions for students", multiline=True, min_lines=3, max_lines=5,
                                 border_radius=12, hint_text="For example: answer all questions. No calculators.")
     opens = ft.TextField(label="Opens on (optional)", hint_text="2026-12-25 10:00", border_radius=12,
@@ -255,10 +358,21 @@ def create_exam_screen(page):
         if not chosen:
             say("error", "Pick at least one question.")
             return
+        total_marks = sum(marks_of(question) for question in chosen)
+        if pass_mark.value.strip():
+            if not pass_mark.value.strip().isdigit():
+                say("error", "Pass mark must be a whole number.")
+                return
+            if int(pass_mark.value) > total_marks:
+                say("error", f"Pass mark cannot exceed the exam total ({total_marks}).")
+                return
         try:
             starts, ends = exam_service.to_utc(opens.value), exam_service.to_utc(closes.value)
         except ValueError:
             say("error", "Write dates like 2026-12-25 10:00 (year-month-day hour:minute).")
+            return
+        if starts and ends and starts >= ends:
+            say("error", "The closing time must be after the opening time.")
             return
 
         draft_button.disabled = publish_button.disabled = True
@@ -269,7 +383,11 @@ def create_exam_screen(page):
             exam = await exam_service.create_exam(
                 course.value, name, int(duration.value),
                 [{"question_id": q["id"], "marks": marks_of(q)} for q in chosen],
-                instructions=instructions.value.strip())
+                description=description.value.strip(),
+                instructions=instructions.value.strip(),
+                pass_mark=int(pass_mark.value) if pass_mark.value.strip() else None,
+                result_release_policy=release_policy.value,
+                show_correct_answers_after_release=show_answers.value)
             times = {key: value for key, value in (("starts_at", starts), ("ends_at", ends)) if value}
             if times:
                 await exam_service.update_exam(exam["id"], **times)
@@ -282,7 +400,9 @@ def create_exam_screen(page):
         if problem:
             say("error", f"The exam was saved as a draft, but: {problem}" if exam else problem)
             return
-        title_field.value = instructions.value = opens.value = closes.value = ""
+        title_field.value = description.value = instructions.value = opens.value = closes.value = ""
+        pass_mark.value = ""
+        show_answers.value = False
         for pick in picks:
             pick.value = False
         say("success", "Exam published." if publish else "Draft saved. Find it in Exams.")
@@ -303,8 +423,11 @@ def create_exam_screen(page):
         message,
         card(ft.Column([
             title_field,
+            description,
             ft.Row([course, duration], spacing=12),
             instructions,
+            ft.Row([pass_mark, release_policy], spacing=12),
+            show_answers,
             ft.Row([opens, closes], spacing=12),
             ft.Text("Questions", weight=ft.FontWeight.BOLD),
             status,

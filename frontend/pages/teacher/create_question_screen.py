@@ -48,7 +48,13 @@ def create_question_screen(page):
             answer = dict(filled).get(correct_letter.value)
             if not answer:
                 raise ValueError(f"Option {correct_letter.value} is empty. Choose a filled option as the answer.")
-            return [{"option_text": t, "is_correct": t == answer} for _, t in filled], answer
+            return [
+                {
+                    "option_text": option_text,
+                    "is_correct": letter == correct_letter.value,
+                }
+                for letter, option_text in filled
+            ], answer
         if qtype.value == "True/False":
             return [{"option_text": v, "is_correct": v == correct_tf.value} for v in ("True", "False")], correct_tf.value
         if not model_answer.value.strip():
@@ -64,13 +70,16 @@ def create_question_screen(page):
         except ValueError as error:
             say("error", str(error))
             return
+        if not marks.value.strip().isdigit() or not 1 <= int(marks.value) <= 100:
+            say("error", "Marks must be a whole number between 1 and 100.")
+            return
         save_button.disabled = True
         page.update()
         problem, saved = None, None
         try:
             saved = await question_service.create_question(
                 text.value.strip(), qtype.value, difficulty.value, explanation.value.strip(),
-                topic.value.strip() or "General", int(marks.value) if marks.value.strip().isdigit() else 1,
+                topic.value.strip() or "General", int(marks.value),
                 level.value, language.value, built_options, answer)
         except ApiError as error:
             problem = str(error)

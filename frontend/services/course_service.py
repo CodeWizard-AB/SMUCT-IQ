@@ -5,24 +5,43 @@
 #   PATCH  /api/v1/courses/{course_id}  ->  changes a course, answers with the course
 #   DELETE /api/v1/courses/{course_id}  ->  removes it (204, no body)
 
+from urllib.parse import urlencode
+
 from frontend.services.api import request
 
 PREFIX = "/api/v1/courses"
 PAGE_SIZE = 100  # the most the server allows
 
 
-async def list_courses():
+async def list_courses(search="", is_active=None):
     """All of the teacher's courses (the server sends them in pages)."""
     items, page = [], 1
     while True:
-        body = await request("GET", f"{PREFIX}?page={page}&page_size={PAGE_SIZE}", auth=True)
+        params = {"page": page, "page_size": PAGE_SIZE}
+        if search.strip():
+            params["search"] = search.strip()
+        if is_active is not None:
+            params["is_active"] = str(is_active).lower()
+        body = await request(
+            "GET",
+            f"{PREFIX}?{urlencode(params)}",
+            auth=True,
+        )
         batch = body if isinstance(body, list) else (body.get("items") or [])
-        items += batch
+        items.extend(batch)
         total = body.get("total") if isinstance(body, dict) else None
-        if len(batch) < PAGE_SIZE or (total and len(items) >= total) or page >= 50:
+        if (
+            len(batch) < PAGE_SIZE
+            or (total is not None and len(items) >= total)
+            or page >= 50
+        ):
             break
         page += 1
     return [normalize(raw) for raw in items]
+
+
+async def get_course(course_id):
+    return normalize(await request("GET", f"{PREFIX}/{course_id}", auth=True))
 
 
 async def create_course(code, name, description="", level="", year=""):

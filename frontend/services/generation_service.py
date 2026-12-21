@@ -11,7 +11,7 @@ PREFIX = "/api/v1/generation"
 
 # what the screen shows -> what the server expects
 TYPES = {"MCQ": "mcq", "True/False": "true_false", "Short answer": "short_answer"}
-INPUT_TYPES = {"topic": "topic", "text": "text", "existing": "text"}
+INPUT_TYPES = {"topic": "topic", "text": "text", "existing": "existing"}
 
 # job status words (our best guess; compare with a real response from /docs if a job never finishes)
 DONE = {"completed", "complete", "done", "success", "succeeded", "finished"}
@@ -31,6 +31,10 @@ async def generate(method, topic="", text="", instructions="", count=10, qtype="
 
 async def get_job(job_id):
     return await request("GET", f"{PREFIX}/jobs/{job_id}", auth=True)
+
+
+async def list_jobs():
+    return await request("GET", f"{PREFIX}/jobs", auth=True)
 
 
 async def wait_for_job(job, on_status=None, tries=60, delay=2):

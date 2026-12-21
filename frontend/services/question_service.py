@@ -26,6 +26,10 @@ async def list_questions():
     return [normalize(raw) for raw in items]
 
 
+async def get_question(question_id):
+    return normalize(await request("GET", f"{PREFIX}/{question_id}", auth=True))
+
+
 async def approve_question(question_id):
     """PATCH .../approve: turns an AI draft into an approved question. Returns the updated question."""
     return normalize(await request("PATCH", f"{PREFIX}/{question_id}/approve", auth=True))

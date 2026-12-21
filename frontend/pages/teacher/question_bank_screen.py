@@ -32,7 +32,13 @@ def question_bank_screen(page):
         if q["status"] == "draft":  # AI questions start as drafts and must be approved before an exam uses them
             buttons.append(ft.FilledButton(
                 "Approve", icon=ft.Icons.CHECK, on_click=lambda e: page.run_task(act, question_service.approve_question, question_id)))
-        buttons.append(ft.OutlinedButton("Edit", icon=ft.Icons.EDIT, on_click=lambda e: open_edit(question_id)))
+        buttons.append(
+            ft.OutlinedButton(
+                "Edit",
+                icon=ft.Icons.EDIT,
+                on_click=lambda e: page.run_task(open_edit, question_id),
+            )
+        )
         if q["status"] != "archived":
             buttons.append(ft.OutlinedButton(
                 "Archive", icon=ft.Icons.ARCHIVE_OUTLINED, on_click=lambda e: page.run_task(act, question_service.archive_question, question_id)))
@@ -50,7 +56,15 @@ def question_bank_screen(page):
         show()
 
     # ---------- the edit form (it replaces the card while it is open) ----------
-    def open_edit(question_id):
+    async def open_edit(question_id):
+        try:
+            question = await question_service.get_question(question_id)
+        except ApiError as error:
+            say("error", str(error))
+            return
+        everything[:] = [
+            question if item["id"] == question_id else item for item in everything
+        ]
         editing.add(question_id)
         show()
 
@@ -83,7 +97,13 @@ def question_bank_screen(page):
                 answer = dict(filled).get(correct_letter.value)
                 if not answer:
                     raise ValueError(f"Option {correct_letter.value} is empty. Choose a filled option as the answer.")
-                return [{"option_text": t, "is_correct": t == answer} for _, t in filled], answer
+                return [
+                    {
+                        "option_text": option_text,
+                        "is_correct": letter == correct_letter.value,
+                    }
+                    for letter, option_text in filled
+                ], answer
             if q["type"] == "True/False":
                 return [{"option_text": v, "is_correct": v == correct_tf.value} for v in ("True", "False")], correct_tf.value
             if not model.value.strip():
@@ -94,6 +114,9 @@ def question_bank_screen(page):
             if not text.value.strip():
                 say("error", "The question text can't be empty.")
                 return
+            if not marks.value.strip().isdigit() or not 1 <= int(marks.value) <= 100:
+                say("error", "Marks must be a whole number between 1 and 100.")
+                return
             try:
                 new_options, answer = build()
             except ValueError as error:
@@ -101,7 +124,7 @@ def question_bank_screen(page):
                 return
             fields = {"question_text": text.value.strip(), "difficulty": difficulty.value.lower(),
                       "topic": topic.value.strip() or "General", "explanation": explanation.value.strip(),
-                      "marks": int(marks.value) if marks.value.strip().isdigit() else q["marks"],
+                      "marks": int(marks.value),
                       "correct_answer": answer}
             if new_options is not None:
                 fields["options"] = new_options

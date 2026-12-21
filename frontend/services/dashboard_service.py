@@ -52,6 +52,7 @@ def normalize(raw):
     return {"questions": raw.get("total_questions") or 0, "exams": raw.get("total_exams") or 0,
             "published": raw.get("published_exam_count") or 0, "drafts": raw.get("draft_exam_count") or 0,
             "attempts": raw.get("total_student_attempts") or 0,
-            "average": raw.get("average_student_score") or 0,
+            "average": raw.get("average_student_score"),
             "activity": [normalize_activity(a) for a in raw.get("recent_activity") or []],
-            "upcoming": [normalize_upcoming(e) for e in raw.get("upcoming_exams") or []]}
+            "upcoming": [normalize_upcoming(e) for e in raw.get("upcoming_exams") or []],
+            "quick_actions": raw.get("quick_actions") or []}

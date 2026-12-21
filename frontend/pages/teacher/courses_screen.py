@@ -12,6 +12,22 @@ def courses_screen(page):
     message, say = banner(page)
     rows = ft.Column(spacing=12)
     status = ft.Text("", color=GREY)
+    search = ft.TextField(
+        label="Search courses",
+        prefix_icon=ft.Icons.SEARCH,
+        expand=True,
+        on_submit=lambda e: page.run_task(load),
+    )
+    active_filter = ft.Dropdown(
+        label="Course status",
+        value="all",
+        width=180,
+        options=[
+            ft.DropdownOption(key="all", text="All courses"),
+            ft.DropdownOption(key="active", text="Active"),
+            ft.DropdownOption(key="inactive", text="Inactive"),
+        ],
+    )
 
     # ---------- the "new course" form ----------
     name = ft.TextField(label="Course name", expand=True)
@@ -24,12 +40,21 @@ def courses_screen(page):
         status.value = "Loading..."
         page.update()
         try:
-            courses = await course_service.list_courses()
+            courses = await course_service.list_courses(
+                search.value or "",
+                is_active=(
+                    None
+                    if active_filter.value == "all"
+                    else active_filter.value == "active"
+                ),
+            )
         except ApiError as error:
             status.value = ""
             say("error", str(error))
             return
-        rows.controls = [course_card(c) for c in courses] or [ft.Text("No courses yet.", color=GREY)]
+        rows.controls = [course_card(c) for c in courses] or [
+            ft.Text("No matching courses. Adjust the search or filters.", color=GREY)
+        ]
         status.value = f"{len(courses)} course" + ("" if len(courses) == 1 else "s")
         page.update()
 
@@ -54,6 +79,7 @@ def courses_screen(page):
         await load()
 
     create_button.on_click = create
+    active_filter.on_select = lambda e: page.run_task(load)
 
     # ---------- one course: details, Manage (edit form) and Delete ----------
     def course_card(course):
@@ -77,8 +103,27 @@ def courses_screen(page):
         sure = ft.Row([ft.Text("Delete this course?", color=ft.Colors.ERROR),
                        ft.FilledButton("Yes, delete"), ft.TextButton("Cancel")], visible=False, spacing=8)
 
-        def toggle():  # open or close the edit form
-            panel.visible = not panel.visible
+        async def toggle():  # refresh details before opening the edit form
+            if panel.visible:
+                panel.visible = False
+                page.update()
+                return
+            manage_button.disabled = True
+            page.update()
+            try:
+                details = await course_service.get_course(course["id"])
+            except ApiError as error:
+                manage_button.disabled = False
+                say("error", str(error))
+                return
+            manage_button.disabled = False
+            edit_name.value = details["name"]
+            edit_code.value = details["code"]
+            edit_level.value = details["level"]
+            edit_year.value = details["year"]
+            edit_description.value = details["description"]
+            active.value = details["active"]
+            panel.visible = True
             page.update()
 
         def ask():  # first click on Delete: ask to confirm
@@ -122,7 +167,7 @@ def courses_screen(page):
             message.visible = False
             await load()
 
-        manage_button.on_click = toggle
+        manage_button.on_click = lambda e: page.run_task(toggle)
         delete_button.on_click = ask
         sure.controls[1].on_click = delete
         sure.controls[2].on_click = cancel
@@ -145,4 +190,22 @@ def courses_screen(page):
                         ft.Row([name, code], spacing=12),
                         ft.Row([level, year, ft.Container(expand=True), create_button], spacing=12)], spacing=12),
              padding=20),
-        status, rows)
+        ft.Row(
+            [
+                search,
+                ft.IconButton(
+                    ft.Icons.SEARCH,
+                    tooltip="Search",
+                    on_click=lambda e: page.run_task(load),
+                ),
+                active_filter,
+                ft.IconButton(
+                    ft.Icons.REFRESH,
+                    tooltip="Refresh courses",
+                    on_click=lambda e: page.run_task(load),
+                ),
+            ],
+            spacing=8,
+        ),
+        status,
+        rows)

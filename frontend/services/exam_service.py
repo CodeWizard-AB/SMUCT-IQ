@@ -10,6 +10,7 @@
 # Every exam answer has the same shape, so normalize() handles all of them.
 
 from datetime import datetime, timezone
+from urllib.parse import urlencode
 
 from frontend.services.api import request
 
@@ -17,25 +18,62 @@ PREFIX = "/api/v1/exams"
 PAGE_SIZE = 100  # the most the server allows
 
 
-async def list_exams():
+async def list_exams(search="", status=None, course_id=None):
     """All of the teacher's exams (the server sends them in pages)."""
     items, page = [], 1
     while True:
-        body = await request("GET", f"{PREFIX}?page={page}&page_size={PAGE_SIZE}", auth=True)
+        params = {"page": page, "page_size": PAGE_SIZE}
+        if search.strip():
+            params["search"] = search.strip()
+        if status:
+            params["status"] = status
+        if course_id:
+            params["course_id"] = course_id
+        body = await request(
+            "GET",
+            f"{PREFIX}?{urlencode(params)}",
+            auth=True,
+        )
         batch = body if isinstance(body, list) else (body.get("items") or [])
-        items += batch
+        items.extend(batch)
         total = body.get("total") if isinstance(body, dict) else None
-        if len(batch) < PAGE_SIZE or (total and len(items) >= total) or page >= 50:
+        if (
+            len(batch) < PAGE_SIZE
+            or (total is not None and len(items) >= total)
+            or page >= 50
+        ):
             break
         page += 1
     return [normalize(raw) for raw in items]
 
 
-async def create_exam(course_id, title, duration, questions, description="", instructions=""):
+async def get_exam(exam_id):
+    return normalize(await request("GET", f"{PREFIX}/{exam_id}", auth=True))
+
+
+async def create_exam(
+    course_id,
+    title,
+    duration,
+    questions,
+    description="",
+    instructions="",
+    pass_mark=None,
+    result_release_policy="after_close",
+    show_correct_answers_after_release=False,
+):
     """questions is a list of {"question_id": ..., "marks": ...}. Returns the new draft exam."""
-    body = {"course_id": course_id, "title": title, "duration_minutes": duration,
-            "description": description, "instructions": instructions, "questions": questions}
-    body = {key: value for key, value in body.items() if value != ""}  # leave out what was not filled in
+    body = {
+        "course_id": course_id,
+        "title": title,
+        "duration_minutes": duration,
+        "description": description or None,
+        "instructions": instructions or None,
+        "pass_mark": pass_mark,
+        "result_release_policy": result_release_policy,
+        "show_correct_answers_after_release": show_correct_answers_after_release,
+        "questions": questions,
+    }
     return normalize(await request("POST", PREFIX, data=body, auth=True))
 
 
@@ -91,6 +129,9 @@ def normalize(raw):
             "status": str(raw.get("status") or "draft").capitalize(),  # Draft, Scheduled, Published, ...
             "starts_at": raw.get("starts_at"),
             "ends_at": raw.get("ends_at"),
+            "pass_mark": raw.get("pass_mark"),
+            "result_release_policy": raw.get("result_release_policy") or "after_close",
+            "show_correct_answers_after_release": raw.get("show_correct_answers_after_release", False),
             "total_marks": marks,
             "question_count": len(raw.get("questions") or []),
             "questions": sorted((normalize_question(q) for q in raw.get("questions") or []),

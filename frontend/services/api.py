@@ -74,3 +74,16 @@ async def request(method, path, data=None, form=None, auth=False, timeout=30, fi
         return response.json()
     except ValueError:  # an empty answer is fine, for example after logout
         return {}
+
+
+async def request_text(method, path, auth=False, timeout=30):
+    """Send an API request and return its successful response body as text."""
+    token = session.access_token if auth else None
+    response = await _send(method, path, token=token, timeout=timeout)
+
+    if response.status_code == 401 and auth and await refresh_tokens():
+        response = await _send(method, path, token=session.access_token, timeout=timeout)
+
+    if response.is_error:
+        raise ApiError(error_text(response), response.status_code)
+    return response.text

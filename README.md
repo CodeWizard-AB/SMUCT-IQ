@@ -40,8 +40,10 @@ results into one application.
 ### Flet client
 
 - Authentication screens and role-based teacher/student dashboards.
-- Teacher workspaces for courses, question banks, manual question creation,
-  AI generation, exams, and exam results.
+- Teacher workspaces for searchable course and question management, manual and
+  AI question creation with generation history, configurable exam scheduling,
+  participant and attempt monitoring, audited result adjustments, student
+  attempt history, analytics, and CSV export.
 - Student screens for dashboard activity, searchable available/upcoming/completed
   exams, instructions, resumable timed attempts with saved-answer recovery,
   released result reviews, and course/topic performance history.
