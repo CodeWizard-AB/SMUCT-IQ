@@ -1,10 +1,8 @@
 # results_screen.py: marks, score and feedback for one attempt, and the exam history list.
 #
-# attempt_result_screen() is real: it loads GET /attempts/{id}/result.
-# history_screen() is real too: it loads GET /student/results.
+# attempt_result_screen() loads a result by attempt or result ID.
+# history_screen() loads the paginated GET /student/results endpoint.
 # results_screen() (sample data) is no longer used by the dashboard.
-
-import json
 
 import flet as ft
 
@@ -19,11 +17,11 @@ ICONS = {"right": (ft.Icons.CHECK_CIRCLE, ft.Colors.GREEN), "wrong": (ft.Icons.C
 
 
 # ---------- the real result of one attempt ----------
-def result_card(number, row):  # one question: the student's answer, the right one, and the marks
+def result_card(number, row):
     state = "pending" if row["is_correct"] is None and row["awarded"] is None else (
         "right" if row["is_correct"] or (row["awarded"] and row["awarded"] >= row["marks"] > 0) else "wrong")
     icon, color = ICONS[state]
-    label = "Waiting for teacher" if state == "pending" else f"{row['awarded'] or 0} / {row['marks']} marks"
+    label = "Awaiting grading" if state == "pending" else f"{row['awarded'] or 0} / {row['marks']} marks"
     rows = [ft.Row([ft.Icon(icon, color=color), ft.Text(f"{number}. {row['text']}", weight=ft.FontWeight.BOLD, expand=True),
                     chip(label, color)]),
             ft.Text(f"Your answer: {row['given'] or 'No answer'}")]
@@ -34,7 +32,15 @@ def result_card(number, row):  # one question: the student's answer, the right o
     return card(ft.Column(rows, spacing=6), padding=16)
 
 
-def attempt_result_screen(page, attempt_id, exam_title, on_back, notice=None, back_label="Back to exams"):
+def attempt_result_screen(
+    page,
+    attempt_id,
+    exam_title,
+    on_back,
+    notice=None,
+    back_label="Back to exams",
+    result_id=None,
+):
     message, say = banner(page)
     spinner = ft.ProgressRing(width=18, height=18)
     body = ft.Column(spacing=16)
@@ -44,7 +50,11 @@ def attempt_result_screen(page, attempt_id, exam_title, on_back, notice=None, ba
     async def load():
         problem, result = None, None
         try:
-            result = await attempt_service.get_result(attempt_id)
+            result = (
+                await attempt_service.get_result_by_id(result_id)
+                if result_id
+                else await attempt_service.get_result(attempt_id)
+            )
         except ApiError as error:
             problem = str(error)
         spinner.visible = False
@@ -66,16 +76,18 @@ def attempt_result_screen(page, attempt_id, exam_title, on_back, notice=None, ba
         summary = [ft.Row(headline, spacing=12, vertical_alignment=ft.CrossAxisAlignment.END)]
         if isinstance(obtained, (int, float)) and total:
             summary.append(ft.ProgressBar(value=min(1, obtained / total), bar_height=10, border_radius=5))
-        summary.append(ft.Text(f"{result['pending']} answers are waiting for your teacher to mark." if result["pending"]
-                               else "Everything has been marked.", color=GREY))
+        if result["grading_status"] != "complete":
+            summary.append(ft.Text("Your teacher is still grading this result.", color=GREY))
+        elif result["publication_status"] != "published":
+            summary.append(ft.Text("Your result is waiting for release by your teacher.", color=GREY))
+        elif not result["answer_review_available"]:
+            summary.append(ft.Text("Answer-by-answer review is not available.", color=GREY))
+        else:
+            summary.append(ft.Text("Your result and answer review are ready.", color=GREY))
         body.controls = [card(ft.Column(summary, spacing=10), padding=24)]
         if result["rows"]:
             body.controls += [ft.Text("Question by question", size=18, weight=ft.FontWeight.BOLD),
                               *[result_card(n, row) for n, row in enumerate(result["rows"], 1)]]
-        if obtained is None and total is None:  # we did not recognise the field names: show what the server sent
-            body.controls.append(ft.TextField(label="What the server sent (send this to the developer)",
-                                              value=json.dumps(result["raw"], indent=2), multiline=True,
-                                              read_only=True, min_lines=6, max_lines=14))
         page.update()
 
     page.run_task(load)
@@ -97,8 +109,11 @@ def history_status(row):  # a small label that says where this result stands
 
 
 def history_screen(page, on_view):
-    """on_view(attempt_id, exam_title) is called when the student presses View."""
-    from frontend.pages.student.performance_screen import percent_text, when  # small helpers shared with Performance
+    """on_view(result_id, attempt_id, exam_title) opens one result."""
+    from frontend.pages.student.performance_screen import (  # small helpers shared with Performance
+        percent_text,
+        when,
+    )
     message, say = banner(page)
     status = ft.Text("Loading your history...", color=GREY)
     body = ft.Column(spacing=12)
@@ -114,12 +129,19 @@ def history_screen(page, on_view):
             status.value = "No finished exams yet. Your results will appear here after you submit an exam."
             page.update()
             return
-        status.value = f"{len(rows)} results"
+        status.value = f"{len(rows)} result{'s' if len(rows) != 1 else ''}"
         body.controls = [table(["Exam", "Date", "Score", "Percent", "Status", ""], [
             [r.get("exam_title", ""), when(r.get("submitted_at")),
-             f"{r.get('obtained_marks')} / {r.get('total_marks')}" if r.get("obtained_marks") is not None else "â€”",
+             f"{r.get('obtained_marks')} / {r.get('total_marks')}" if r.get("obtained_marks") is not None else "—",
              percent_text(r.get("percentage")), history_status(r),
-             ft.TextButton("View", on_click=lambda e, r=r: on_view(r.get("attempt_id"), r.get("exam_title", "Exam")))]
+             ft.TextButton(
+                 "View",
+                 on_click=lambda e, r=r: on_view(
+                     r.get("result_id"),
+                     r.get("attempt_id"),
+                     r.get("exam_title", "Exam"),
+                 ),
+             )]
             for r in rows])]
         page.update()
 

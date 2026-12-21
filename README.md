@@ -42,8 +42,9 @@ results into one application.
 - Authentication screens and role-based teacher/student dashboards.
 - Teacher workspaces for courses, question banks, manual question creation,
   AI generation, exams, and exam results.
-- Student screens for overview, exam discovery, instructions, quiz-taking,
-  results, and exam history.
+- Student screens for dashboard activity, searchable available/upcoming/completed
+  exams, instructions, resumable timed attempts with saved-answer recovery,
+  released result reviews, and course/topic performance history.
 - Shared API services for authentication, courses, dashboards, exams,
   question banks, generation, and results. Desktop file selection supports
   PDF, DOCX, TXT, and common image formats for question generation.

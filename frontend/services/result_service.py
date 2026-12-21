@@ -1,22 +1,42 @@
-# result_service.py: the student's past results and performance numbers.
-#   GET /api/v1/student/results            one row per finished attempt
-#   GET /api/v1/student/performance        totals, recent exams, and a summary per course
-#   GET /api/v1/student/performance/topics one row per topic
+"""Student result and performance API calls."""
 
 from frontend.services.api import request
 
-
-def _items(body):  # lists arrive bare ([...]) or wrapped ({"items": [...], "total": 5})
-    return body if isinstance(body, list) else (body.get("items") or [])
+PREFIX = "/api/v1/student"
+PAGE_SIZE = 100
 
 
 async def list_results():
-    return _items(await request("GET", "/api/v1/student/results?page=1&page_size=100", auth=True))
+    return await _list(f"{PREFIX}/results")
 
 
 async def performance():
-    return await request("GET", "/api/v1/student/performance", auth=True)
+    return await request("GET", f"{PREFIX}/performance", auth=True)
+
+
+async def performance_history():
+    return await _list(f"{PREFIX}/performance/history")
 
 
 async def performance_topics():
-    return _items(await request("GET", "/api/v1/student/performance/topics?page=1&page_size=100", auth=True))
+    return await _list(f"{PREFIX}/performance/topics")
+
+
+async def _list(path):
+    items, page = [], 1
+    while True:
+        body = await request(
+            "GET",
+            f"{path}?page={page}&page_size={PAGE_SIZE}",
+            auth=True,
+        )
+        batch = body["items"] if isinstance(body, dict) else body
+        items.extend(batch)
+        total = body.get("total") if isinstance(body, dict) else None
+        if (
+            len(batch) < PAGE_SIZE
+            or (total is not None and len(items) >= total)
+            or page >= 50
+        ):
+            return items
+        page += 1

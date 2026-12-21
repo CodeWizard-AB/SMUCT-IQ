@@ -35,7 +35,7 @@ def starting_screen(page, exam, on_started, on_back):
     async def start():
         problem, attempt = None, None
         try:
-            attempt = await attempt_service.start_attempt(exam.get("id"), exam)
+            attempt = await attempt_service.start_attempt(exam.get("id"))
         except ApiError as error:
             problem = str(error)
         if problem:
@@ -57,6 +57,23 @@ def quiz_screen(page, nav, exam, attempt, on_submit):
     answers = {}     # {question index: the option text chosen or the text written}
     chosen_ids = {}  # {question index: the id of the option chosen}
     dirty = set()    # written answers that have not reached the server yet
+    answer_revision = {index: 0 for index in range(len(questions))}
+    save_locks = {index: asyncio.Lock() for index in range(len(questions))}
+    for index, question in enumerate(questions):
+        if question["selected_option_id"] is not None:
+            chosen_ids[index] = question["selected_option_id"]
+            selected = next(
+                (
+                    option
+                    for option in question["options"]
+                    if option["id"] == question["selected_option_id"]
+                ),
+                None,
+            )
+            if selected:
+                answers[index] = selected["text"]
+        elif question["answer_text"]:
+            answers[index] = question["answer_text"]
     state = {"index": 0, "running": True, "submitting": False, "left": attempt["seconds"]}
     message, say = banner(page)
 
@@ -66,26 +83,46 @@ def quiz_screen(page, nav, exam, attempt, on_submit):
     saved_text = ft.Text("Answers are saved automatically", size=12, color=GREY)
 
     async def save(index):  # send one answer to the server
-        question = questions[index]
-        saved_icon.icon, saved_icon.color, saved_text.value = ft.Icons.CLOUD_SYNC, GREY, "Saving..."
-        page.update()
-        problem = None
-        try:
-            if question["options"]:
-                await attempt_service.save_answer(attempt_id, question["id"], option_id=chosen_ids.get(index))
+        async with save_locks[index]:
+            question = questions[index]
+            revision = answer_revision[index]
+            option_id = chosen_ids.get(index)
+            text = answers.get(index, "")
+            saved_icon.icon, saved_icon.color, saved_text.value = (
+                ft.Icons.CLOUD_SYNC,
+                GREY,
+                "Saving...",
+            )
+            page.update()
+            problem = None
+            try:
+                if question["options"]:
+                    await attempt_service.save_answer(
+                        attempt_id,
+                        question["id"],
+                        option_id=option_id,
+                    )
+                else:
+                    await attempt_service.save_answer(
+                        attempt_id,
+                        question["id"],
+                        text=text,
+                    )
+            except ApiError as error:
+                problem = str(error)
+            if problem:
+                dirty.add(index)
+                saved_icon.icon, saved_icon.color = ft.Icons.CLOUD_OFF, ft.Colors.ERROR
+                saved_text.value = f"Not saved: {problem}"
             else:
-                await attempt_service.save_answer(attempt_id, question["id"], text=answers.get(index, ""))
-        except ApiError as error:
-            problem = str(error)
-        if problem:  # it stays in "dirty" and is tried again when the exam is submitted
-            dirty.add(index)
-            saved_icon.icon, saved_icon.color = ft.Icons.CLOUD_OFF, ft.Colors.ERROR
-            saved_text.value = f"Not saved: {problem}"
-        else:
-            dirty.discard(index)
-            saved_icon.icon, saved_icon.color = ft.Icons.CLOUD_DONE, ft.Colors.GREEN
-            saved_text.value = f"Answer saved at {time.strftime('%H:%M:%S')}"
-        page.update()
+                if answer_revision[index] == revision:
+                    dirty.discard(index)
+                else:
+                    dirty.add(index)
+                saved_icon.icon, saved_icon.color = ft.Icons.CLOUD_DONE, ft.Colors.GREEN
+                saved_text.value = f"Answer saved at {time.strftime('%H:%M:%S')}"
+            page.update()
+            return problem is None
 
     # ---------- the question and the navigator ----------
     question_area = ft.Column(spacing=12, scroll=ft.ScrollMode.AUTO, expand=True)
@@ -94,6 +131,8 @@ def quiz_screen(page, nav, exam, attempt, on_submit):
     next_button = ft.OutlinedButton("Next", icon=ft.Icons.ARROW_FORWARD)
 
     def go_to(i):
+        if state["submitting"]:
+            return
         if state["index"] in dirty:  # leaving a written answer: send it first
             page.run_task(save, state["index"])
         state["index"] = i
@@ -101,20 +140,27 @@ def quiz_screen(page, nav, exam, attempt, on_submit):
         page.update()
 
     def choose(option):  # a multiple-choice answer
+        if state["submitting"]:
+            return
         index = state["index"]
         answers[index] = option["text"]
         chosen_ids[index] = option["id"]
+        answer_revision[index] += 1
         render()
         page.update()
+        dirty.add(index)
         page.run_task(save, index)
 
     def typed(e):  # a written answer: remember it now, send it when the box loses focus
+        if state["submitting"]:
+            return
         index = state["index"]
         answers[index] = e.control.value
+        answer_revision[index] += 1
         dirty.add(index)
 
     def left_box(e):
-        if state["index"] in dirty:
+        if not state["submitting"] and state["index"] in dirty:
             page.run_task(save, state["index"])
 
     def render():
@@ -161,20 +207,33 @@ def quiz_screen(page, nav, exam, attempt, on_submit):
         state["submitting"], state["running"] = True, False
         saved_icon.icon, saved_icon.color, saved_text.value = ft.Icons.CLOUD_SYNC, GREY, "Submitting..."
         page.update()
-        for index in sorted(dirty):  # send any written answer that is still waiting
-            await save(index)
+        failed_saves = []
+        for index in sorted(dirty):
+            if not await save(index):
+                failed_saves.append(index)
+        if failed_saves and not notice:
+            state["submitting"], state["running"] = False, True
+            say("error", "Some answers could not be saved. Check your connection and try again.")
+            page.run_task(tick)
+            return
         problem = None
         try:
             await attempt_service.submit_attempt(attempt_id)
         except ApiError as error:
             problem = str(error)
         if problem:
-            state["submitting"] = False
+            state["submitting"], state["running"] = False, state["left"] > 0
             say("error", f"Could not submit: {problem}")
+            if state["running"]:
+                page.run_task(tick)
             return
+        if failed_saves:
+            notice = "Time expired; one or more answers could not be saved before submission."
         on_submit(exam, attempt, notice)
 
     def ask_to_submit():
+        if state["submitting"]:
+            return
         left = len(questions) - sum(1 for n in range(len(questions)) if answers.get(n, "").strip())
         warning = f"{left} question(s) are still unanswered. " if left else ""
 
@@ -192,19 +251,16 @@ def quiz_screen(page, nav, exam, attempt, on_submit):
     async def tick():
         # asked here (not earlier) because the screen is not on the page until this task starts
         nav["on_leave"](lambda: state.update(running=False))  # stop the timer if the student leaves
-        try:
-            while state["running"] and state["left"] > 0:
-                await asyncio.sleep(1)
-                if not state["running"]:
-                    return
-                state["left"] -= 1
-                timer.value = fmt(state["left"])
-                timer.color = ft.Colors.ERROR if state["left"] <= 60 else None
-                page.update()
-            if state["running"]:  # the time is up
-                await finish("Time is up. Your answers were submitted automatically.")
-        except Exception:  # the window was closed or the user logged out
-            state["running"] = False
+        while state["running"] and state["left"] > 0:
+            await asyncio.sleep(1)
+            if not state["running"]:
+                return
+            state["left"] -= 1
+            timer.value = fmt(state["left"])
+            timer.color = ft.Colors.ERROR if state["left"] <= 60 else None
+            page.update()
+        if state["running"]:  # the time is up
+            await finish("Time is up. Your answers were submitted automatically.")
 
     render()
     page.run_task(tick)

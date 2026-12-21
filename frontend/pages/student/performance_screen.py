@@ -26,7 +26,7 @@ def when(iso):  # "2026-12-20T18:59:03Z" -> the student's local time
         return ""
     try:
         return exam_service.local_time(iso)
-    except Exception:  # if that helper is missing or does not like the text, show it plainly
+    except (TypeError, ValueError):
         return str(iso)[:16].replace("T", " ")
 
 
@@ -55,10 +55,15 @@ def performance_screen(page):
             status.value = ""
             say("error", str(error))
             return
+        topics_error = history_error = None
         try:
             topics = await result_service.performance_topics()
-        except ApiError:  # the rest of the page still works without topics
-            topics = []
+        except ApiError as error:
+            topics, topics_error = [], str(error)
+        try:
+            history = await result_service.performance_history()
+        except ApiError as error:
+            history, history_error = [], str(error)
         status.value = ""
         recent, subjects = data.get("recent_performance") or [], data.get("subject_performance") or []
         body.controls = [
@@ -83,10 +88,42 @@ def performance_screen(page):
                                       percent_text(s.get("lowest_score"))] for s in subjects])]
         if topics:
             body.controls += [ft.Text("By topic", size=18, weight=ft.FontWeight.BOLD),
-                              table(["Topic", "Course", "Questions", "Marks", "Average"],
-                                    [[t.get("topic", ""), t.get("subject", ""), str(t.get("questions_count") or 0),
+                              table(["Topic", "Course", "Attempts", "Questions", "Marks", "Average"],
+                                    [[t.get("topic", ""), t.get("subject", ""), str(t.get("attempts_count") or 0),
+                                      str(t.get("questions_count") or 0),
                                       f"{t.get('obtained_marks') or 0} / {t.get('total_marks') or 0}",
                                       bar(t.get("average_score"))] for t in topics])]
+        if topics_error:
+            body.controls.append(ft.Text(f"Topic performance could not load: {topics_error}", color=GREY))
+        body.controls.append(ft.Text("Attempt history", size=18, weight=ft.FontWeight.BOLD))
+        if history:
+            body.controls.append(
+                table(
+                    ["Exam", "Course", "Attempt", "Started", "Submitted", "Score", "Status"],
+                    [
+                        [
+                            row.get("exam_title", ""),
+                            row.get("subject", ""),
+                            str(row.get("attempt_number") or ""),
+                            when(row.get("started_at")),
+                            when(row.get("submitted_at")),
+                            f"{row.get('obtained_marks')} / {row.get('total_marks')}"
+                            if row.get("obtained_marks") is not None
+                            else "Not released",
+                            str(row.get("publication_status") or row.get("status") or "Submitted")
+                            .replace("_", " ")
+                            .capitalize(),
+                        ]
+                        for row in history
+                    ],
+                )
+            )
+        elif not history_error:
+            body.controls.append(ft.Text("No attempts yet.", color=GREY))
+        if history_error:
+            body.controls.append(
+                ft.Text(f"Attempt history could not load: {history_error}", color=GREY)
+            )
         page.update()
 
     page.run_task(load)
