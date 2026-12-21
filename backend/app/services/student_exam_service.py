@@ -9,7 +9,6 @@ from sqlmodel import Session, select
 
 # Import models that define student exam visibility and history.
 from backend.app.models.course import Course
-from backend.app.models.course_enrollment import CourseEnrollment
 from backend.app.models.exam import Exam
 from backend.app.models.exam_attempt import ExamAttempt
 from backend.app.models.exam_question import ExamQuestion
@@ -31,7 +30,7 @@ def _as_utc(value: datetime) -> datetime:
     return value.astimezone(UTC)
 
 
-# Build available-exam queries scoped to active course enrollments.
+# Build available-exam queries without course-enrollment restrictions.
 def _available_exam_statement(
     student_id: UUID,
     now: datetime,
@@ -39,10 +38,11 @@ def _available_exam_statement(
     availability: Literal["upcoming", "active"] | None = None,
     exam_id: UUID | None = None,
 ):
-    active_course_ids = select(CourseEnrollment.course_id).where(
-        CourseEnrollment.student_id == student_id,
-        CourseEnrollment.status == "active",
-    )
+    # Temporarily disabled: restore this filter to require active enrollment.
+    # active_course_ids = select(CourseEnrollment.course_id).where(
+    #     CourseEnrollment.student_id == student_id,
+    #     CourseEnrollment.status == "active",
+    # )
     attempt_stats = (
         select(
             ExamAttempt.exam_id.label("exam_id"),
@@ -88,7 +88,7 @@ def _available_exam_statement(
         .outerjoin(question_stats, question_stats.c.exam_id == Exam.id)
         .outerjoin(attempt_stats, attempt_stats.c.exam_id == Exam.id)
         .where(
-            Exam.course_id.in_(active_course_ids),
+            # Exam.course_id.in_(active_course_ids),
             Course.is_active.is_(True),
             Exam.status.in_(("scheduled", "published")),
             or_(Exam.ends_at.is_(None), Exam.ends_at > now),

@@ -9,7 +9,6 @@ from sqlmodel import Session, select
 # Import dashboard-related database models.
 from backend.app.models.activity_log import ActivityLog
 from backend.app.models.course import Course
-from backend.app.models.course_enrollment import CourseEnrollment
 from backend.app.models.exam import Exam
 from backend.app.models.exam_attempt import ExamAttempt
 from backend.app.models.exam_question import ExamQuestion
@@ -32,25 +31,26 @@ def _as_utc(value: datetime) -> datetime:
     return value.astimezone(UTC)
 
 
-# Load active, scheduled or published exams for the student's enrollments.
+# Load active, scheduled or published exams from active courses.
 def _load_eligible_exams(
     session: Session,
     student_id: UUID,
     now: datetime,
 ) -> tuple[list[StudentDashboardExamRead], dict[UUID, list[ExamAttempt]]]:
-    enrolled_course_ids = (
-        select(CourseEnrollment.course_id)
-        .where(
-            CourseEnrollment.student_id == student_id,
-            CourseEnrollment.status == "active",
-        )
-    )
+    # Temporarily disabled: restore this filter to scope exams by enrollment.
+    # enrolled_course_ids = (
+    #     select(CourseEnrollment.course_id)
+    #     .where(
+    #         CourseEnrollment.student_id == student_id,
+    #         CourseEnrollment.status == "active",
+    #     )
+    # )
     rows = session.exec(
         select(Exam, Course.name, User.full_name)
         .join(Course, Course.id == Exam.course_id)
         .join(User, User.id == Exam.teacher_id)
         .where(
-            Exam.course_id.in_(enrolled_course_ids),
+            # Exam.course_id.in_(enrolled_course_ids),
             Course.is_active.is_(True),
             Exam.status.in_(("scheduled", "published")),
         )

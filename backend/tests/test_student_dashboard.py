@@ -34,7 +34,7 @@ from backend.app.services.student_dashboard_service import (
 )
 
 
-# Verify enrollment, schedule, attempt, result-release, and activity scoping.
+# Verify course-independent exam visibility and student-owned dashboard data.
 def test_student_dashboard_scopes_and_classifies_student_data():
     engine = create_engine(
         "sqlite://",
@@ -243,11 +243,11 @@ def test_student_dashboard_scopes_and_classifies_student_data():
             require_student(current_user=other_student, session=session)
         assert unauthorized.value.status_code == 403
         assert dashboard.welcome_message == "Welcome back, Dashboard Student!"
-        assert dashboard.available_exam_count == 2
-        assert dashboard.active_exam_count == 1
+        assert dashboard.available_exam_count == 3
+        assert dashboard.active_exam_count == 2
         assert dashboard.upcoming_exam_count == 1
         assert dashboard.completed_exam_count == 1
-        assert dashboard.pending_exam_count == 1
+        assert dashboard.pending_exam_count == 2
         assert dashboard.average_score == 80
         assert [result.exam_title for result in dashboard.recent_results] == [
             "Completed Exam"

@@ -187,6 +187,17 @@ def test_student_attempt_lifecycle_and_saved_answers():
         assert "is_correct" not in attempt_read.model_dump_json()
         assert "explanation" not in attempt_read.model_dump_json()
 
+        unenrolled_attempt, unenrolled_created = start_exam_attempt(
+            session,
+            exam.id,
+            other_student.id,
+        )
+        assert unenrolled_created is True
+        assert unenrolled_attempt.status == "in_progress"
+        unenrolled_record = session.get(ExamAttempt, unenrolled_attempt.id)
+        assert unenrolled_record is not None
+        assert unenrolled_record.course_enrollment_id is None
+
         resumed, created = start_exam_attempt(session, exam.id, student.id)
         assert created is False
         assert resumed.id == attempt_read.id

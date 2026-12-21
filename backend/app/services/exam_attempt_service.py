@@ -8,11 +8,10 @@ from uuid import UUID
 from sqlalchemy import func
 from sqlmodel import Session, select
 
-# Import exam, enrollment, question, and attempt snapshot models.
+# Import exam, question, and attempt snapshot models.
 from backend.app.models.attempt_question import AttemptQuestion
 from backend.app.models.attempt_question_option import AttemptQuestionOption
 from backend.app.models.course import Course
-from backend.app.models.course_enrollment import CourseEnrollment
 from backend.app.models.exam import Exam
 from backend.app.models.exam_attempt import ExamAttempt
 from backend.app.models.exam_question import ExamQuestion
@@ -253,19 +252,22 @@ def start_exam_attempt(
         )
 
     course = session.get(Course, exam.course_id)
-    enrollment = session.exec(
-        select(CourseEnrollment)
-        .where(
-            CourseEnrollment.course_id == exam.course_id,
-            CourseEnrollment.student_id == student_id,
-            CourseEnrollment.status == "active",
-        )
-        .with_for_update()
-    ).first()
-    if course is None or not course.is_active or enrollment is None:
-        raise AttemptUnavailableError(
-            "An active course enrollment is required to start this exam."
-        )
+    # Temporarily disabled: restore enrollment lookup and validation to require it.
+    # enrollment = session.exec(
+    #     select(CourseEnrollment)
+    #     .where(
+    #         CourseEnrollment.course_id == exam.course_id,
+    #         CourseEnrollment.student_id == student_id,
+    #         CourseEnrollment.status == "active",
+    #     )
+    #     .with_for_update()
+    # ).first()
+    if course is None or not course.is_active:
+        raise AttemptUnavailableError("This exam is not available.")
+    # if enrollment is None:
+    #     raise AttemptUnavailableError(
+    #         "An active course enrollment is required to start this exam."
+    #     )
     if exam.status not in {"scheduled", "published"}:
         raise AttemptUnavailableError("This exam is not available.")
     starts_at = _as_utc(exam.starts_at) if exam.starts_at else None
@@ -358,7 +360,7 @@ def start_exam_attempt(
     attempt = ExamAttempt(
         exam_id=exam.id,
         student_id=student_id,
-        course_enrollment_id=enrollment.id,
+        course_enrollment_id=None,
         attempt_number=attempt_number,
         status="in_progress",
         max_score=sum(item.marks for item in exam_questions),
